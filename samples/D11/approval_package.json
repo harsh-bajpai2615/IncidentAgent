@@ -1,0 +1,148 @@
+{
+  "incident_id": "D11",
+  "created_at": "2026-12-23T03:49:22Z",
+  "verdict": "false alarm",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 103,
+    "allowed": [
+      117.8,
+      120.2
+    ],
+    "message": "rows_fct is 103, allowed range 117.8 to 120.2"
+  },
+  "diagnosis": {
+    "failure_class": "infrastructure_or_config",
+    "severity": "low",
+    "component": "infrastructure_or_config",
+    "path": [
+      "config/monitors.json",
+      "rows_fct monitor",
+      "fct_deliveries table"
+    ],
+    "root_cause": "The monitor configuration was changed to allow only values between 99% and 101% of the expected count (min_ratio: 0.99, max_ratio: 1.01). The pipeline produced a valid count of 103 rows, which is within the old tolerance but outside this new strict range.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "commit 3f36dda by person-d922: Tune monitor thresholds [config/monitors.json]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "Monitor thresholds were tightened to a very narrow range.",
+        "evidence": "E9",
+        "quote": "-    \"min_ratio\": 0.7,\n-    \"max_ratio\": 1.5,\n+    \"min_ratio\": 0.99,\n+    \"max_ratio\": 1.01,",
+        "verified": true
+      },
+      {
+        "claim": "The alert fired because the row count fell outside the new allowed range.",
+        "evidence": "E1",
+        "quote": "\"value\": 103,\n\"allowed\": [\n  117.8,\n  120.2\n],\n\"message\": \"rows_fct is 103, allowed range 117.8 to 120.2\"",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "The pipeline logic or data source changed unexpectedly.",
+        "evidence": "E7",
+        "quote": "no column value stands out in volume, average or empty share",
+        "verified": true
+      },
+      {
+        "claim": "The ingestion or build tasks failed or timed out.",
+        "evidence": "E11",
+        "quote": "run_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 27.5 | success | 103",
+        "verified": true
+      }
+    ],
+    "missing": [],
+    "confidence": {
+      "score": 93,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 13,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record E9 is a git commit diff showing changes to `config/monitors.json`. This is a code change (diff) that modifies monitor settings. The timing matches: the commit was at 12:42, and the alert fired at 13:00. The change narrowed the `f",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"rows_fct\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 103,\n  \"allowed\": [\n    117.8,\n    120.2\n  ],\n  \"message\": \"rows_fct is 103, allowed range 117.8 to 120.2\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E7",
+      "kind": "data",
+      "call": "the last 2 hours against the day before, by column value",
+      "text": "no column value stands out in volume, average or empty share",
+      "instruction_like": false
+    },
+    {
+      "id": "E9",
+      "kind": "change",
+      "call": "show_commit(sha='3f36dda')",
+      "text": "commit 3f36dda\nauthor person-d922\ndate 2026-12-08T12:42:00Z\nmessage Tune monitor thresholds\n\ndiff --git a/config/monitors.json b/config/monitors.json\nindex 06a7d3b..db5440f 100644\n--- a/config/monitors.json\n+++ b/config/monitors.json\n@@ -1,7 +1,7 @@\n {\n   \"rows_fct\": {\n-    \"min_ratio\": 0.7,\n-    \"max_ratio\": 1.5,\n+    \"min_ratio\": 0.99,\n+    \"max_ratio\": 1.01,\n     \"window_runs\": 24\n   },\n   \"null_scan_ts_rate\": {",
+      "instruction_like": false
+    },
+    {
+      "id": "E11",
+      "kind": "data",
+      "call": "query(sql='SELECT run_id, task, started_at, seconds, state, rows_out FROM task_runs ORDER BY started_at DESC LIMIT 5')",
+      "text": "run_id | task | started_at | seconds | state | rows_out\nrun_2026-12-08_14Z | build_fct_deliveries | 2026-12-08T14:04:00Z | 22.6 | success | 109\nrun_2026-12-08_14Z | ingest_scans | 2026-12-08T14:00:00Z | 23.9 | success | 111\nrun_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 27.5 | success | 103\nrun_2026-12-08_13Z | ingest_scans | 2026-12-08T13:00:00Z | 11.9 | success | 105\nrun_2026-12-08_12Z | build_fct_deliveries | 2026-12-08T12:04:00Z | 33.7 | success | 132",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "f095249c2bcae605a57acc0b040f453f14d5f2786ca8b33f04c51bd6b5afaa97",
+    "sha256_after": "f095249c2bcae605a57acc0b040f453f14d5f2786ca8b33f04c51bd6b5afaa97",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 5,
+    "prompt_tokens": 18055,
+    "output_tokens": 1589,
+    "seconds": 169.3,
+    "tool_calls": 2,
+    "external_services": []
+  }
+}

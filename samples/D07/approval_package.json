@@ -1,0 +1,115 @@
+{
+  "incident_id": "D07",
+  "created_at": "2026-12-23T03:54:25Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "avg_weight_kg",
+    "table": "fct_deliveries",
+    "value": 373.3251,
+    "allowed": [
+      1.5,
+      3.5
+    ],
+    "message": "avg_weight_kg is 373.325, allowed range 1.5 to 3.5"
+  },
+  "diagnosis": {
+    "failure_class": "data_quality",
+    "severity": "high",
+    "component": "data_quality",
+    "path": [
+      "source_data",
+      "raw_scans",
+      "fct_deliveries",
+      "avg_weight_kg"
+    ],
+    "root_cause": "The upstream source for facility MAA3 began sending weight values that are approximately 1000 times larger than expected (e.g., 2765 instead of 2.6), indicating a unit conversion error or data corruption at the source.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "avg_weight_kg left its usual range: 373.325, was 2.2764 to 2.7197"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "The source data for facility MAA3 suddenly reports weights around 2765 kg instead of ~2.6 kg.",
+        "evidence": "E7",
+        "quote": "raw_scans: weight_kg where facility_id=MAA3 has median 2765 in the last 2 hours, was 2.62, 1,055 times as large",
+        "verified": true
+      },
+      {
+        "claim": "The transformation layer `fct_deliveries` propagated these inflated weights to the final metric.",
+        "evidence": "E7",
+        "quote": "fct_deliveries: weight_kg where facility_id=MAA3 has median 2680 in the last 2 hours, was 2.61",
+        "verified": true
+      }
+    ],
+    "ruled_out": [],
+    "missing": [],
+    "confidence": {
+      "score": 75,
+      "level": "medium",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 10,
+        "independent kinds of evidence": 10,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 0
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record E7 explicitly states that the median weight for facility MAA3 was '2.62' previously and is now '2765', noting this is '1,055 times as large'. This text describes a change in the data values themselves (unit conversion error or 's",
+      "first_step_record": "source_sent_different_data",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E7",
+      "kind": "data",
+      "call": "the last 2 hours against the day before, by column value",
+      "text": "raw_scans: weight_kg where facility_id=MAA3 has median 2765 in the last 2 hours, was 2.62, 1,055 times as large, close to 1000, which is what a changed unit looks like\nfct_deliveries: weight_kg where facility_id=MAA3 has median 2680 in the last 2 hours, was 2.61, 1,027 times as large, close to 1000, which is what a changed unit looks like",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "c3d6f07effe55c679b389a4f4c9b30e549aab9052d8ab399980f9899f03c6633",
+    "sha256_after": "c3d6f07effe55c679b389a4f4c9b30e549aab9052d8ab399980f9899f03c6633",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 5,
+    "prompt_tokens": 16890,
+    "output_tokens": 1609,
+    "seconds": 155.0,
+    "tool_calls": 1,
+    "external_services": []
+  }
+}

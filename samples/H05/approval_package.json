@@ -1,0 +1,158 @@
+{
+  "incident_id": "H05",
+  "created_at": "2026-12-23T04:45:29Z",
+  "verdict": "inconclusive",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 0,
+    "allowed": [
+      84.0,
+      180.0
+    ],
+    "message": "rows_fct is 0, allowed range 84.0 to 180.0"
+  },
+  "diagnosis": {
+    "failure_class": "pipeline",
+    "severity": "high",
+    "component": "pipeline",
+    "path": [
+      "task_runs",
+      "ingest_scans",
+      "build_fct_deliveries",
+      "fct_deliveries",
+      "rows_fct"
+    ],
+    "root_cause": "The ingest_scans and build_fct_deliveries tasks completed successfully but produced zero output rows in run_2026-12-08_14Z.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "rows_fct left its usual range: 0, was 112 to 132"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "The ingest_scans task produced 0 rows in run_2026-12-08_14Z.",
+        "evidence": "E9",
+        "quote": "run_2026-12-08_14Z | ingest_scans | 2026-12-08T14:00:00Z | 16.5 | success | 0",
+        "verified": true
+      },
+      {
+        "claim": "The build_fct_deliveries task produced 0 rows in run_2026-12-08_14Z.",
+        "evidence": "E9",
+        "quote": "run_2026-12-08_14Z | build_fct_deliveries | 2026-12-08T14:04:00Z | 38.2 | success | 0",
+        "verified": true
+      },
+      {
+        "claim": "The rows_fct metric recorded a value of 0 at the alert time.",
+        "evidence": "E1",
+        "quote": "rows_fct is 0, allowed range 84.0 to 180.0",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "A code change or configuration error caused the failure.",
+        "evidence": "E5",
+        "quote": "2026-12-07T06:35Z (1825 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]",
+        "verified": true
+      },
+      {
+        "claim": "A recent commit introduced a bug.",
+        "evidence": "E8",
+        "quote": "Fix a typo in the runbook",
+        "verified": true
+      }
+    ],
+    "missing": [
+      "a record of the cause itself: the evidence read so far shows the symptom only"
+    ],
+    "confidence": {
+      "score": 40,
+      "level": "low",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 0,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": false
+    },
+    "review": {
+      "reason": "The record E9 shows that the `ingest_scans` task completed with state 'success' but produced 0 rows_out. This directly explains why the downstream table `fct_deliveries` has 0 rows (the symptom) and why the alert fired at 13:00:00Z (the `f_",
+      "first_step_record": "low_or_zero_count",
+      "explains_size_and_timing": true,
+      "first_step_shows": "symptom"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"rows_fct\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 0,\n  \"allowed\": [\n    84.0,\n    180.0\n  ],\n  \"message\": \"rows_fct is 0, allowed range 84.0 to 180.0\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E5",
+      "kind": "change",
+      "call": "changes and notices near the signal",
+      "text": "2026-12-07T06:35Z (1825 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]\n2026-12-07T21:35Z (925 min before the signal) commit d3b2f2c by person-d922: Change colour of the ops dashboard header [dashboards/ops.json]\n2026-12-08T07:35Z (325 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]",
+      "instruction_like": false
+    },
+    {
+      "id": "E8",
+      "kind": "change",
+      "call": "show_commit(sha='8b361dd')",
+      "text": "commit 8b361dd\nauthor person-6722\ndate 2026-12-08T07:35:00Z\nmessage Fix a typo in the runbook\n\ndiff --git a/docs/runbook.md b/docs/runbook.md\nindex 5133ebd..1fc77b7 100644\n--- a/docs/runbook.md\n+++ b/docs/runbook.md\n@@ -1 +1 @@\n-revision 6\n+revision 31",
+      "instruction_like": false
+    },
+    {
+      "id": "E9",
+      "kind": "data",
+      "call": "query(sql='SELECT run_id, task, started_at, seconds, state, rows_out FROM task_runs ORDER BY started_at DESC LIMIT 5;')",
+      "text": "run_id | task | started_at | seconds | state | rows_out\nrun_2026-12-08_14Z | build_fct_deliveries | 2026-12-08T14:04:00Z | 38.2 | success | 0\nrun_2026-12-08_14Z | ingest_scans | 2026-12-08T14:00:00Z | 16.5 | success | 0\nrun_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 8.9 | success | 0\nrun_2026-12-08_13Z | ingest_scans | 2026-12-08T13:00:00Z | 20.2 | success | 0\nrun_2026-12-08_12Z | build_fct_deliveries | 2026-12-08T12:04:00Z | 37.3 | success | 117",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "82f244071079aeb2c99f1812531858a91cfa7e5e5e0cdc1b0ba664ee22af199a",
+    "sha256_after": "82f244071079aeb2c99f1812531858a91cfa7e5e5e0cdc1b0ba664ee22af199a",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 10,
+    "prompt_tokens": 36855,
+    "output_tokens": 3260,
+    "seconds": 440.7,
+    "tool_calls": 2,
+    "external_services": []
+  }
+}

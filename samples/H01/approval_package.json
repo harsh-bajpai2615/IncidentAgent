@@ -1,0 +1,135 @@
+{
+  "incident_id": "H01",
+  "created_at": "2026-12-23T04:25:08Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 0,
+    "allowed": [
+      83.3,
+      178.5
+    ],
+    "message": "rows_fct is 0, allowed range 83.3 to 178.5"
+  },
+  "diagnosis": {
+    "failure_class": "auth_or_connectivity",
+    "severity": "high",
+    "component": "auth_or_connectivity",
+    "path": [
+      "ingest_scans task",
+      "external API (GET /v2/events)",
+      "raw_scans table",
+      "fct_deliveries table",
+      "rows_fct metric"
+    ],
+    "root_cause": "The ingest_scans task failed because the external API returned a 401 error with the message 'token_expired', cutting off data ingestion at 2026-12-08T13:00.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "rows_fct left its usual range: 0, was 104 to 130"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "The ingest_scans task failed due to an expired authentication token (401 error) at 2026-12-08T13:00:",
+        "evidence": "E4",
+        "quote": "NEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:00:01Z ERROR run=run_2026-12-08_13Z GET /v2/events 401 token_expired authorization='Bearer [",
+        "verified": true
+      },
+      {
+        "claim": "The ingest_scans task failed because of the error.",
+        "evidence": "E4",
+        "quote": "NEW since the signal, 2 times, logs/scheduler.log: 2026-12-08T13:00:00Z ERROR run=run_2026-12-08_13Z task=ingest_scans state=failed",
+        "verified": true
+      },
+      {
+        "claim": "The failed ingest task prevented data from being loaded into raw_scans.",
+        "evidence": "E4",
+        "quote": "STOPPED since the signal, was 24 times, logs/ingest_scans.log: INFO run=# loaded # rows into raw_scans in #",
+        "verified": true
+      },
+      {
+        "claim": "The missing data caused the fct_deliveries table to have zero rows.",
+        "evidence": "E3",
+        "quote": "rows_fct: usual 118 (min 104, max 130 over 24 points); latest 2026-12-08T11:00Z = 121, 2026-12-08T12:00Z = 130, 2026-12-08T13:00Z = 0, 2026-12-08T14:00Z = 0",
+        "verified": true
+      }
+    ],
+    "ruled_out": [],
+    "missing": [],
+    "confidence": {
+      "score": 95,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 0
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record in E4 explicitly states 'GET /v2/events 401 token_expired'. This is an error message that names the specific reason for the failure (expired credential). The timing matches the alert firing at 13:00, and a 401 error causing task ",
+      "first_step_record": "error_naming_its_reason",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E3",
+      "kind": "metric",
+      "call": "metric history",
+      "text": "avg_weight_kg: usual 2.48115 (min 2.2529, max 2.7018 over 24 points); latest 2026-12-08T09:00Z = 2.3955, 2026-12-08T10:00Z = 2.4256, 2026-12-08T11:00Z = 2.4221, 2026-12-08T12:00Z = 2.6375\nduplicate_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T09:00Z = 0, 2026-12-08T10:00Z = 0, 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0\nnull_scan_ts_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T09:00Z = 0, 2026-12-08T10:00Z = 0, 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0\nrows_fct: usual 118 (min 104, max 130 over 24 points); latest 2026-12-08T11:00Z = 121, 2026-12-08T12:00Z = 130, 2026-12-08T13:00Z = 0, 2026-12-08T14:00Z = 0\nscan_lag_minutes: usual 30.5268 (min 26.9223, max 33.8008 over 24 points); latest 2026-12-08T09:00Z = 30.6124, 2026-12-08T10:00Z = 31.7889, 2026-12-08T11:00Z = 30.4503, 2026-12-08T12:00Z = 28.0445",
+      "instruction_like": false
+    },
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:00:01Z ERROR run=run_2026-12-08_13Z GET /v2/events 401 token_expired authorization='Bearer [masked-token]'\nNEW since the signal, 2 times, logs/scheduler.log: 2026-12-08T13:00:00Z ERROR run=run_2026-12-08_13Z task=ingest_scans state=failed\nSTOPPED since the signal, was 24 times, logs/ingest_scans.log: INFO run=# fetched # records in # calls\nSTOPPED since the signal, was 24 times, logs/ingest_scans.log: INFO run=# loaded # rows into raw_scans in #\nSTOPPED since the signal, was 24 times, logs/scheduler.log: INFO run=# task=ingest_scans state=success",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "f7abeeb66b8a6f879b0e1899a4de10859b27f104d77e76316368e1cfaebc67c7",
+    "sha256_after": "f7abeeb66b8a6f879b0e1899a4de10859b27f104d77e76316368e1cfaebc67c7",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 5,
+    "prompt_tokens": 21955,
+    "output_tokens": 1736,
+    "seconds": 395.3,
+    "tool_calls": 1,
+    "external_services": []
+  }
+}

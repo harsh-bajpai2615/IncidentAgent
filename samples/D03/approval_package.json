@@ -1,0 +1,146 @@
+{
+  "incident_id": "D03",
+  "created_at": "2026-12-23T04:14:39Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 0,
+    "allowed": [
+      83.3,
+      178.5
+    ],
+    "message": "rows_fct is 0, allowed range 83.3 to 178.5"
+  },
+  "diagnosis": {
+    "failure_class": "auth_or_connectivity",
+    "severity": "high",
+    "component": "auth_or_connectivity",
+    "path": [
+      "iam_policy",
+      "loader@parcel-lake",
+      "ingest_scans task",
+      "landing_scans table",
+      "raw_scans table (implied stoppage of flow to fct_deliveries)"
+    ],
+    "root_cause": "The IAM policy for loader@parcel-lake was updated at 12:42Z to revoke the warehouse.dataEditor permission. This caused the ingest task to fail with a 403 Access Denied error starting at 13:00Z, stopping data loading into raw_scans and subsequently fct_deliveries.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "cloud/audit.jsonl: {\"ts\": \"2026-12-08T12:42:00Z\", \"actor\": \"terraform-prod\", \"method\": \"SetIamPolicy\", \"resource\": \"loader@parcel-lake\", \"detail\": \"revoke warehouse.dataEditor (quarterly access review"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "rows_fct left its usual range: 0, was 105 to 132"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "IAM policy change revoked warehouse.dataEditor on loader@parcel-lake",
+        "evidence": "E5",
+        "quote": "cloud/audit.jsonl: {\"ts\": \"2026-12-08T12:42:00Z\", \"actor\": \"terraform-prod\", \"method\": \"SetIamPolicy\", \"resource\": \"loader@parcel-lake\", \"detail\": \"revoke wareh",
+        "verified": true
+      },
+      {
+        "claim": "Loader lost permission to update data, causing ingest failure",
+        "evidence": "E4",
+        "quote": "logs/ingest_scans.log: 2026-12-08T13:00:10Z ERROR run=run_2026-12-08_13Z load landing_scans 403 Access Denied: loader@parcel-lake lacks warehouse.tables.update",
+        "verified": true
+      },
+      {
+        "claim": "Ingest task failed, stopping data flow to fct_deliveries",
+        "evidence": "E4",
+        "quote": "logs/scheduler.log: 2026-12-08T13:00:00Z ERROR run=run_2026-12-08_13Z task=ingest_scans state=failed",
+        "verified": true
+      },
+      {
+        "claim": "Rows in fct_deliveries dropped to zero, triggering alert",
+        "evidence": "E1",
+        "quote": "message: \"rows_fct is 0, allowed range 83.3 to 178.5\"",
+        "verified": true
+      }
+    ],
+    "ruled_out": [],
+    "missing": [],
+    "confidence": {
+      "score": 95,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 0
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The first step cites an audit log entry (E5) showing a `SetIamPolicy` action that revoked a permission. This is an `audit_entry`. The timing matches (12:42Z change, failure at 13:00Z), and the size matches because revoking a permission on a",
+      "first_step_record": "audit_entry",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"rows_fct\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 0,\n  \"allowed\": [\n    83.3,\n    178.5\n  ],\n  \"message\": \"rows_fct is 0, allowed range 83.3 to 178.5\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:00:10Z ERROR run=run_2026-12-08_13Z load landing_scans 403 Access Denied: loader@parcel-lake lacks warehouse.tables.updateData on dataset parcel_lake\nNEW since the signal, 2 times, logs/scheduler.log: 2026-12-08T13:00:00Z ERROR run=run_2026-12-08_13Z task=ingest_scans state=failed\nSTOPPED since the signal, was 24 times, logs/ingest_scans.log: INFO run=# loaded # rows into raw_scans in #\nSTOPPED since the signal, was 24 times, logs/scheduler.log: INFO run=# task=ingest_scans state=success",
+      "instruction_like": false
+    },
+    {
+      "id": "E5",
+      "kind": "change",
+      "call": "changes and notices near the signal",
+      "text": "2026-12-07T06:35Z (1825 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]\n2026-12-07T21:35Z (925 min before the signal) commit d3b2f2c by person-d922: Change colour of the ops dashboard header [dashboards/ops.json]\n2026-12-08T07:35Z (325 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]\n2026-12-08T12:42Z (18 min before the signal) cloud/audit.jsonl: {\"ts\": \"2026-12-08T12:42:00Z\", \"actor\": \"terraform-prod\", \"method\": \"SetIamPolicy\", \"resource\": \"loader@parcel-lake\", \"detail\": \"revoke warehouse.dataEditor (quarterly access review)\"}",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "91feeb10f161516f3e1df68759d1430ce26839f87e1e2d0fc93fc7a28ae8a381",
+    "sha256_after": "91feeb10f161516f3e1df68759d1430ce26839f87e1e2d0fc93fc7a28ae8a381",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 4,
+    "prompt_tokens": 13490,
+    "output_tokens": 1498,
+    "seconds": 244.1,
+    "tool_calls": 0,
+    "external_services": []
+  }
+}

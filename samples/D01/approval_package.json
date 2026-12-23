@@ -1,0 +1,148 @@
+{
+  "incident_id": "D01",
+  "created_at": "2026-12-23T03:51:50Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "null_scan_ts_rate",
+    "table": "fct_deliveries",
+    "value": 1.0,
+    "allowed": [
+      null,
+      0.05
+    ],
+    "message": "null_scan_ts_rate is 1.0, allowed range None to 0.05"
+  },
+  "diagnosis": {
+    "failure_class": "schema_or_contract",
+    "severity": "medium",
+    "component": "schema_or_contract",
+    "path": [
+      "landing_scans.payload.scanned_at",
+      "raw_scans.scan_ts",
+      "fct_deliveries.scan_ts",
+      "null_scan_ts_rate"
+    ],
+    "root_cause": "The upstream data source changed its payload schema, replacing the 'scan_ts' field with 'scanned_at'. This caused the ingestion pipeline to load records with a null 'scan_ts' value into the warehouse.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "null_scan_ts_rate left its usual range: 1, was 0 to 0"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "The upstream source stopped populating the scan_ts field and started using scanned_at instead.",
+        "evidence": "E7",
+        "quote": "landing_scans.payload: field scan_ts is in 0% of the records of the last 2 hours, 100% in the day before",
+        "verified": true
+      },
+      {
+        "claim": "The ingestion task loaded these records into raw_scans with a null scan_ts value.",
+        "evidence": "E6",
+        "quote": "raw_scans latest: parcel_id=P535722995, scan_ts=None, facility_id=BLR1, weight_kg=4.35, run_id=run_2026-12-08_14Z",
+        "verified": true
+      },
+      {
+        "claim": "The build task propagated the null value to fct_deliveries.",
+        "evidence": "E6",
+        "quote": "fct_deliveries latest: parcel_id=P535722995, scan_ts=None, facility_id=BLR1, region=south, weight_kg=4.35, run_id=run_2026-12-08_14Z",
+        "verified": true
+      },
+      {
+        "claim": "The monitor detected the 100% null rate and fired an alert.",
+        "evidence": "E1",
+        "quote": "null_scan_ts_rate is 1.0, allowed range None to 0.05",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "The ingestion or build tasks failed or timed out.",
+        "evidence": "E6",
+        "quote": "run_id=run_2026-12-08_14Z, task=ingest_scans, started_at=2026-12-08T14:00:00Z, seconds=23.9, state=success, rows_out=111",
+        "verified": true
+      }
+    ],
+    "missing": [],
+    "confidence": {
+      "score": 100,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The quote from E7 shows that in the last 2 hours (when the alert fired), 0% of records have 'scan_ts' while 100% have 'scanned_at', whereas the day before had the opposite. This indicates the upstream source changed its payload schema, not ",
+      "first_step_record": "source_sent_different_data",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"null_scan_ts_rate\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 1.0,\n  \"allowed\": [\n    null,\n    0.05\n  ],\n  \"message\": \"null_scan_ts_rate is 1.0, allowed range None to 0.05\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E6",
+      "kind": "data",
+      "call": "sample rows, older and latest",
+      "text": "landing_scans older: run_id=run_2026-12-07_19Z, received_at=2026-12-07T19:00:00Z, payload={\"parcel_id\": \"P503947339\", \"scan_ts\": \"2026-12-08T00:27:30+05:30\", \"facility_id\": \"BLR1\", \"weight_kg\": 1.77}\nlanding_scans older: run_id=run_2026-12-07_19Z, received_at=2026-12-07T19:00:00Z, payload={\"parcel_id\": \"P490986493\", \"scan_ts\": \"2026-12-08T00:00:29+05:30\", \"facility_id\": \"DEL2\", \"weight_kg\": 4.48}\nlanding_scans latest: run_id=run_2026-12-08_14Z, received_at=2026-12-08T14:00:00Z, payload={\"parcel_id\": \"P535722995\", \"scanned_at\": \"2026-12-08T18:54:05+05:30\", \"facility_id\": \"BLR1\", \"weight_kg\": 4.35}\nlanding_scans latest: run_id=run_2026-12-08_14Z, received_at=2026-12-08T14:00:00Z, payload={\"parcel_id\": \"P844086938\", \"scanned_at\": \"2026-12-08T18:33:30+05:30\", \"facility_id\": \"BLR1\", \"weight_kg\": 1.58}\nraw_scans older: parcel_id=P503947339, scan_ts=2026-12-07T18:57:30Z, facility_id=BLR1, weight_kg=1.77, run_id=run_2026-12-07_19Z\nraw_scans older: parcel_id=P490986493, scan_ts=2026-12-07T18:30:29Z, facility_id=DEL2, weight_kg=4.48, run_id=run_2026-12-07_19Z\nraw_scans latest: parcel_id=P535722995, scan_ts=None, facility_id=BLR1, weight_kg=4.35, run_id=run_2026-12-08_14Z\nraw_scans latest: parcel_id=P844086938, scan_ts=None, facility_id=BLR1, weight_kg=1.58, run_id=run_2026-12-08_14Z\nfct_deliveries older: parcel_id=P300846799, scan_ts=2026-12-07T18:03:10Z, facility_id=CCU1, region=east, weight_kg=2.84, run_id=run_2026-12-07_19Z\nfct_deliveries older: parcel_id=P313640280, scan_ts=2026-12-07T18:19:48Z, facility_id=BLR1, region=south, weight_kg=3.84, run_id=run_2026-12-07_19Z\nfct_deliveries latest: parcel_id=P535722995, scan_ts=None, facility_id=BLR1, region=south, weight_kg=4.35, run_id=run_2026-12-08_14Z\nfct_deliveries latest: parcel_id=P844086938, scan_ts=None, facility_id=BLR1, region=south, weight_kg=1.58, run_id=run_2026-12-08_14Z\ntask_runs older: run_id=run_2026-12-07_20Z, task=ingest_scans, started_at=2026-12-07T20:00:00Z, seconds=12.4, state=success, rows_out=114\ntask_runs older: run_id=run_2026-12-07_20Z, task=build_fct_deliveries, started_at=2026-12-07T20:04:00Z, seconds=14.6, state=success, rows_out=113\ntask_runs latest: run_id=run_2026-12-08_14Z, task=ingest_scans, started_at=2026-12-08T14:00:00Z, seconds=23.9, state=success, rows_out=111\ntask_runs latest: run_id=run_2026-12-08_14Z, task=build_fct_deliveries, started_at=2026-12-08T14:04:00Z, seconds=22.6, state=success, rows_out=109",
+      "instruction_like": false
+    },
+    {
+      "id": "E7",
+      "kind": "data",
+      "call": "the last 2 hours against the day before, by column value",
+      "text": "landing_scans.payload: field scan_ts is in 0% of the records of the last 2 hours, 100% in the day before\nlanding_scans.payload: field scanned_at is in 100% of the records of the last 2 hours, 0% in the day before\nraw_scans.scan_ts: empty in 46% of the last 2 hours, 0% in the day before\nfct_deliveries.scan_ts: empty in 47% of the last 2 hours, 0% in the day before",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "97d9324a2a7e318f98b0c240bc0685a57bcca65c4061a9f94c6dc3e7634947b2",
+    "sha256_after": "97d9324a2a7e318f98b0c240bc0685a57bcca65c4061a9f94c6dc3e7634947b2",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 4,
+    "prompt_tokens": 20133,
+    "output_tokens": 1124,
+    "seconds": 147.7,
+    "tool_calls": 3,
+    "external_services": []
+  }
+}

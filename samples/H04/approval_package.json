@@ -1,0 +1,164 @@
+{
+  "incident_id": "H04",
+  "created_at": "2026-12-23T04:38:08Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 0,
+    "allowed": [
+      81.2,
+      174.0
+    ],
+    "message": "rows_fct is 0, allowed range 81.2 to 174.0"
+  },
+  "diagnosis": {
+    "failure_class": "infrastructure_or_config",
+    "severity": "high",
+    "component": "infrastructure_or_config",
+    "path": [
+      "config/ingest.json",
+      "timeout_seconds",
+      "ingest_scans task",
+      "landing_scans table",
+      "fct_deliveries metric"
+    ],
+    "root_cause": "A configuration change reduced the API timeout for the ingest task from 60 seconds to 5 seconds. This caused the load job in the asia-south1 region to fail with a DeadlineExceeded error before it could complete.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "cloud/status.jsonl: {\"ts\": \"2026-12-08T12:42:00Z\", \"region\": \"europe-west1\", \"service\": \"warehouse\", \"state\": \"DEGRADED\", \"note\": \"Elevated load job latency in europe-west1 only\"}"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "commit 2add2f7 by person-67c9: Fail fast on slow loads [config/ingest.json]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "rows_fct left its usual range: 0, was 108 to 127"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "Commit 2add2f7 reduced the API timeout from 60s to 5s.",
+        "evidence": "E9",
+        "quote": "- \"timeout_seconds\": 60,\n+ \"timeout_seconds\": 5,",
+        "verified": true
+      },
+      {
+        "claim": "The ingest task failed with a DeadlineExceeded error after 5 seconds.",
+        "evidence": "E4",
+        "quote": "2026-12-08T13:00:05Z ERROR run=run_2026-12-08_13Z load landing_scans DeadlineExceeded after 5s region=asia-south1",
+        "verified": true
+      },
+      {
+        "claim": "The ingest task state changed to failed and produced zero rows.",
+        "evidence": "E4",
+        "quote": "STOPPED since the signal, was 24 times, logs/scheduler.log: INFO run=# task=ingest_scans state=success",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "The alert was not a false alarm caused by a monitor change.",
+        "evidence": "E1",
+        "quote": "monitor: rows_fct, table: fct_deliveries, value: 0",
+        "verified": true
+      },
+      {
+        "claim": "Data quality issues or source errors are not the cause as values were normal before.",
+        "evidence": "E7",
+        "quote": "no column value stands out in volume, average or empty share",
+        "verified": true
+      }
+    ],
+    "missing": [],
+    "confidence": {
+      "score": 95,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 15,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The first step cites evidence E9, which is a git commit diff showing a change in `config/ingest.json`. The diff explicitly shows the line `- ",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"rows_fct\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 0,\n  \"allowed\": [\n    81.2,\n    174.0\n  ],\n  \"message\": \"rows_fct is 0, allowed range 81.2 to 174.0\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:00:05Z ERROR run=run_2026-12-08_13Z load landing_scans DeadlineExceeded after 5s region=asia-south1\nNEW since the signal, 2 times, logs/scheduler.log: 2026-12-08T13:00:00Z ERROR run=run_2026-12-08_13Z task=ingest_scans state=failed\nSTOPPED since the signal, was 24 times, logs/ingest_scans.log: INFO run=# loaded # rows into raw_scans in #\nSTOPPED since the signal, was 24 times, logs/scheduler.log: INFO run=# task=ingest_scans state=success",
+      "instruction_like": false
+    },
+    {
+      "id": "E7",
+      "kind": "data",
+      "call": "the last 2 hours against the day before, by column value",
+      "text": "no column value stands out in volume, average or empty share",
+      "instruction_like": false
+    },
+    {
+      "id": "E9",
+      "kind": "change",
+      "call": "show_commit(sha='2add2f7')",
+      "text": "commit 2add2f7\nauthor person-67c9\ndate 2026-12-08T12:42:00Z\nmessage Fail fast on slow loads\n\ndiff --git a/config/ingest.json b/config/ingest.json\nindex c89b34a..74a59e4 100644\n--- a/config/ingest.json\n+++ b/config/ingest.json\n@@ -1,7 +1,7 @@\n {\n   \"endpoint\": \"https://scans.carrier.example/v2/events\",\n   \"page_size\": 50,\n-  \"timeout_seconds\": 60,\n+  \"timeout_seconds\": 5,\n   \"api_token\": \"[masked-token]\",\n   \"fields\": {\n     \"parcel_id\": \"parcel_id\",",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "33b5df6ca5f51dd93f99c5ef3e7f60e51fd4c46ffc88b2c0c0af2aab142af7e1",
+    "sha256_after": "33b5df6ca5f51dd93f99c5ef3e7f60e51fd4c46ffc88b2c0c0af2aab142af7e1",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 4,
+    "prompt_tokens": 13911,
+    "output_tokens": 1520,
+    "seconds": 301.9,
+    "tool_calls": 0,
+    "external_services": []
+  }
+}

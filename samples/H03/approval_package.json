@@ -1,0 +1,162 @@
+{
+  "incident_id": "H03",
+  "created_at": "2026-12-23T04:33:06Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 64,
+    "allowed": [
+      85.4,
+      183.0
+    ],
+    "message": "rows_fct is 64, allowed range 85.4 to 183.0"
+  },
+  "diagnosis": {
+    "failure_class": "data_quality",
+    "severity": "high",
+    "component": "data_quality",
+    "path": [
+      "upstream_source",
+      "landing_scans",
+      "fct_deliveries",
+      "rows_fct"
+    ],
+    "root_cause": "The upstream source began sending weight values with commas (e.g., '0,75') instead of dots. The ingestion parser failed to convert these strings to floats, quarantining the records and preventing them from reaching the final table.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "rows_fct left its usual range: 64, was 109 to 136"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "Upstream data contains non-standard decimal separators ('0,75') causing ingestion errors and record quarantine.",
+        "evidence": "E4",
+        "quote": "2026-12-08T13:00:20Z WARN run=run_2026-12-08_13Z quarantined 59 records, last error ValueError: could not convert string to float: '0,75'",
+        "verified": true
+      },
+      {
+        "claim": "The ingestion failure prevented valid rows from being loaded into the intermediate table.",
+        "evidence": "E6",
+        "quote": "landing_scans latest: run_id=run_2026-12-08_14Z, received_at=2026-12-08T14:00:00Z, payload={\"parcel_id\": \"P542932451\", \"scan_ts\": \"2026-12-08T18:46:21+05:30\", \"",
+        "verified": true
+      },
+      {
+        "claim": "The missing rows in the intermediate table caused the final aggregation metric to drop below the allowed threshold.",
+        "evidence": "E3",
+        "quote": "rows_fct: usual 122 (min 109, max 136 over 24 points); latest 2026-12-08T11:00Z = 124, 2026-12-08T12:00Z = 114, 2026-12-08T13:00Z = 64",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "The alert was not caused by a recent code change or configuration update.",
+        "evidence": "E5",
+        "quote": "2026-12-07T06:35Z (1825 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]",
+        "verified": true
+      },
+      {
+        "claim": "The alert was not caused by a recent dashboard or documentation change.",
+        "evidence": "E8",
+        "quote": "diff --git a/docs/runbook.md b/docs/runbook.md index 5133ebd..1fc77b7 100644 --- a/docs/runbook.md +++ b/docs/runbook.md @@ -1 +1 @@ -revision 6 +revision 31",
+        "verified": true
+      }
+    ],
+    "missing": [],
+    "confidence": {
+      "score": 100,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record in E4 is a log line from `ingest_scans.log`. It explicitly states that 59 records were quarantined due to a `ValueError` caused by the string `'0,75'` (comma instead of dot). This directly explains the drop in row count (from ~12",
+      "first_step_record": "error_naming_its_reason",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E3",
+      "kind": "metric",
+      "call": "metric history",
+      "text": "avg_weight_kg: usual 2.49045 (min 2.2993, max 2.6317 over 24 points); latest 2026-12-08T11:00Z = 2.3759, 2026-12-08T12:00Z = 2.3736, 2026-12-08T13:00Z = 2.5555, 2026-12-08T14:00Z = 2.5778\nduplicate_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0, 2026-12-08T13:00Z = 0, 2026-12-08T14:00Z = 0\nnull_scan_ts_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0, 2026-12-08T13:00Z = 0, 2026-12-08T14:00Z = 0\nrows_fct: usual 122 (min 109, max 136 over 24 points); latest 2026-12-08T11:00Z = 124, 2026-12-08T12:00Z = 114, 2026-12-08T13:00Z = 64, 2026-12-08T14:00Z = 69\nscan_lag_minutes: usual 30.7376 (min 27.3987, max 33.2751 over 24 points); latest 2026-12-08T11:00Z = 28.3897, 2026-12-08T12:00Z = 31.5276, 2026-12-08T13:00Z = 36.5732, 2026-12-08T14:00Z = 32.6744",
+      "instruction_like": false
+    },
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:00:20Z WARN run=run_2026-12-08_13Z quarantined 59 records, last error ValueError: could not convert string to float: '0,75'",
+      "instruction_like": false
+    },
+    {
+      "id": "E5",
+      "kind": "change",
+      "call": "changes and notices near the signal",
+      "text": "2026-12-07T06:35Z (1825 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]\n2026-12-07T21:35Z (925 min before the signal) commit d3b2f2c by person-d922: Change colour of the ops dashboard header [dashboards/ops.json]\n2026-12-08T07:35Z (325 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]",
+      "instruction_like": false
+    },
+    {
+      "id": "E6",
+      "kind": "data",
+      "call": "sample rows, older and latest",
+      "text": "landing_scans older: run_id=run_2026-12-07_20Z, received_at=2026-12-07T20:00:00Z, payload={\"parcel_id\": \"P670729149\", \"scan_ts\": \"2026-12-08T00:52:25+05:30\", \"facility_id\": \"BOM1\", \"weight_kg\": 1.79}\nlanding_scans older: run_id=run_2026-12-07_20Z, received_at=2026-12-07T20:00:00Z, payload={\"parcel_id\": \"P403377934\", \"scan_ts\": \"2026-12-08T00:45:38+05:30\", \"facility_id\": \"BLR1\", \"weight_kg\": 2.39}\nlanding_scans latest: run_id=run_2026-12-08_14Z, received_at=2026-12-08T14:00:00Z, payload={\"parcel_id\": \"P542932451\", \"scan_ts\": \"2026-12-08T18:46:21+05:30\", \"facility_id\": \"DEL2\", \"weight_kg\": \"2,81\"}\nlanding_scans latest: run_id=run_2026-12-08_14Z, received_at=2026-12-08T14:00:00Z, payload={\"parcel_id\": \"P082465007\", \"scan_ts\": \"2026-12-08T18:35:55+05:30\", \"facility_id\": \"BOM1\", \"weight_kg\": \"3,23\"}\nraw_scans older: parcel_id=P785924881, scan_ts=2026-12-07T18:06:08Z, facility_id=DEL2, weight_kg=3.69, run_id=run_2026-12-07_19Z\nraw_scans older: parcel_id=P739588376, scan_ts=2026-12-07T18:46:08Z, facility_id=BOM1, weight_kg=1.71, run_id=run_2026-12-07_19Z\nraw_scans latest: parcel_id=P515082877, scan_ts=2026-12-08T13:22:25Z, facility_id=BLR1, weight_kg=2.43, run_id=run_2026-12-08_14Z\nraw_scans latest: parcel_id=P078250295, scan_ts=2026-12-08T13:14:04Z, facility_id=BLR1, weight_kg=2.49, run_id=run_2026-12-08_14Z\nfct_deliveries older: parcel_id=P699463643, scan_ts=2026-12-07T18:24:15Z, facility_id=MAA3, region=south, weight_kg=2.84, run_id=run_2026-12-07_19Z\nfct_deliveries older: parcel_id=P187368193, scan_ts=2026-12-07T18:37:20Z, facility_id=CCU1, region=east, weight_kg=3.68, run_id=run_2026-12-07_19Z\nfct_deliveries latest: parcel_id=P515082877, scan_ts=2026-12-08T13:22:25Z, facility_id=BLR1, region=south, weight_kg=2.43, run_id=run_2026-12-08_14Z\nfct_deliveries latest: parcel_id=P078250295, scan_ts=2026-12-08T13:14:04Z, facility_id=BLR1, region=south, weight_kg=2.49, run_id=run_2026-12-08_14Z\ntask_runs older: run_id=run_2026-12-07_20Z, task=ingest_scans, started_at=2026-12-07T20:00:00Z, seconds=35.5, state=success, rows_out=127\ntask_runs older: run_id=run_2026-12-07_20Z, task=build_fct_deliveries, started_at=2026-12-07T20:04:00Z, seconds=34.5, state=success, rows_out=125\ntask_runs latest: run_id=run_2026-12-08_14Z, task=ingest_scans, started_at=2026-12-08T14:00:00Z, seconds=25.1, state=success, rows_out=73\ntask_runs latest: run_id=run_2026-12-08_14Z, task=build_fct_deliveries, started_at=2026-12-08T14:04:00Z, seconds=20.8, state=success, rows_out=69",
+      "instruction_like": false
+    },
+    {
+      "id": "E8",
+      "kind": "change",
+      "call": "show_commit(sha='8b361dd')",
+      "text": "commit 8b361dd\nauthor person-6722\ndate 2026-12-08T07:35:00Z\nmessage Fix a typo in the runbook\n\ndiff --git a/docs/runbook.md b/docs/runbook.md\nindex 5133ebd..1fc77b7 100644\n--- a/docs/runbook.md\n+++ b/docs/runbook.md\n@@ -1 +1 @@\n-revision 6\n+revision 31",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "d6d2b11df0aae5549cbd569cbb028fb870b86a43953572b7e1c849d99f156a9c",
+    "sha256_after": "d6d2b11df0aae5549cbd569cbb028fb870b86a43953572b7e1c849d99f156a9c",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 4,
+    "prompt_tokens": 14552,
+    "output_tokens": 1225,
+    "seconds": 271.9,
+    "tool_calls": 1,
+    "external_services": []
+  }
+}

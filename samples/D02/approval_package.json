@@ -1,0 +1,138 @@
+{
+  "incident_id": "D02",
+  "created_at": "2026-12-23T04:06:01Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "duplicate_rate",
+    "table": "fct_deliveries",
+    "value": 0.019,
+    "allowed": [
+      null,
+      0.01
+    ],
+    "message": "duplicate_rate is 0.019, allowed range None to 0.01"
+  },
+  "diagnosis": {
+    "failure_class": "sql_or_transformation",
+    "severity": "medium",
+    "component": "sql_or_transformation",
+    "path": [
+      "sql/fct_deliveries.sql",
+      "fct_deliveries",
+      "duplicate_rate"
+    ],
+    "root_cause": "The commit 857696f removed the DISTINCT keyword from the INSERT query in sql/fct_deliveries.sql, allowing duplicate rows to be written to the fct_deliveries table.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "commit 857696f by person-3ea6: Speed up fct_deliveries build [sql/fct_deliveries.sql]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "duplicate_rate left its usual range: 0.019, was 0 to 0"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "The SQL query was modified to remove the DISTINCT keyword.",
+        "evidence": "E9",
+        "quote": "-SELECT DISTINCT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n+SELECT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r",
+        "verified": true
+      },
+      {
+        "claim": "The query now inserts duplicate rows into the fact table.",
+        "evidence": "E1",
+        "quote": "\"duplicate_rate is 0.019, allowed range None to 0.01\"",
+        "verified": true
+      },
+      {
+        "claim": "The alert fired because the calculated duplicate rate exceeded the limit.",
+        "evidence": "E3",
+        "quote": "duplicate_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0, 2026-12-08T13:00Z = 0.019, 2026-12-08T14:00Z = 0.018",
+        "verified": true
+      }
+    ],
+    "ruled_out": [],
+    "missing": [],
+    "confidence": {
+      "score": 95,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 0
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record E9 is a git diff showing the removal of the `DISTINCT` keyword from the SQL query. This code change directly explains why duplicate rows would be inserted (causing the symptom) and happened at 12:42, which is before the alert at ",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"duplicate_rate\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 0.019,\n  \"allowed\": [\n    null,\n    0.01\n  ],\n  \"message\": \"duplicate_rate is 0.019, allowed range None to 0.01\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E3",
+      "kind": "metric",
+      "call": "metric history",
+      "text": "avg_weight_kg: usual 2.5047 (min 2.2764, max 2.7197 over 24 points); latest 2026-12-08T11:00Z = 2.5504, 2026-12-08T12:00Z = 2.7011, 2026-12-08T13:00Z = 2.4466, 2026-12-08T14:00Z = 2.5259\nduplicate_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0, 2026-12-08T13:00Z = 0.019, 2026-12-08T14:00Z = 0.018\nnull_scan_ts_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0, 2026-12-08T13:00Z = 0, 2026-12-08T14:00Z = 0\nrows_fct: usual 118 (min 105, max 132 over 24 points); latest 2026-12-08T11:00Z = 110, 2026-12-08T12:00Z = 132, 2026-12-08T13:00Z = 105, 2026-12-08T14:00Z = 111\nscan_lag_minutes: usual 29.8804 (min 28.2487, max 34.4248 over 24 points); latest 2026-12-08T11:00Z = 28.3176, 2026-12-08T12:00Z = 29.703, 2026-12-08T13:00Z = 31.4868, 2026-12-08T14:00Z = 27.373",
+      "instruction_like": false
+    },
+    {
+      "id": "E9",
+      "kind": "change",
+      "call": "show_commit(sha='857696f')",
+      "text": "commit 857696f\nauthor person-3ea6\ndate 2026-12-08T12:42:00Z\nmessage Speed up fct_deliveries build\n\ndiff --git a/sql/fct_deliveries.sql b/sql/fct_deliveries.sql\nindex 5bcf855..161eb37 100644\n--- a/sql/fct_deliveries.sql\n+++ b/sql/fct_deliveries.sql\n@@ -1,5 +1,5 @@\n INSERT INTO fct_deliveries (parcel_id, scan_ts, facility_id, region, weight_kg, run_id)\n-SELECT DISTINCT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n+SELECT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n FROM raw_scans r\n JOIN dim_facility f ON f.facility_id = r.facility_id\n WHERE r.run_id = :run_id",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "94d25c26a848132a5e43ae24c7d6dec34f1921ef2b25bbf7464c79cf06f5dfb6",
+    "sha256_after": "94d25c26a848132a5e43ae24c7d6dec34f1921ef2b25bbf7464c79cf06f5dfb6",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 4,
+    "prompt_tokens": 14137,
+    "output_tokens": 1361,
+    "seconds": 234.2,
+    "tool_calls": 0,
+    "external_services": []
+  }
+}

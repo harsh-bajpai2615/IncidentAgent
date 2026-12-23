@@ -1,0 +1,172 @@
+{
+  "incident_id": "D05",
+  "created_at": "2026-12-23T04:18:20Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 0,
+    "allowed": [
+      83.3,
+      178.5
+    ],
+    "message": "rows_fct is 0, allowed range 83.3 to 178.5"
+  },
+  "diagnosis": {
+    "failure_class": "infrastructure_or_config",
+    "severity": "high",
+    "component": "infrastructure_or_config",
+    "path": [
+      "config/resources.json",
+      "build_fct_deliveries task",
+      "fct_deliveries table",
+      "rows_fct metric"
+    ],
+    "root_cause": "The commit 383d61f reduced the memory limit for the build_fct_deliveries task from 512MB to 128MB. This caused the container to be OOMKilled when it hit the new 128MB peak, preventing row insertion.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "commit 383d61f by person-67c9: Right-size container requests to cut cost [config/resources.json]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "rows_fct left its usual range: 0, was 105 to 132"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "Commit 383d61f reduced memory_mb for build_fct_deliveries from 512 to 128.",
+        "evidence": "E9",
+        "quote": "-    \"memory_mb\": 512\n+    \"memory_mb\": 128",
+        "verified": true
+      },
+      {
+        "claim": "The container for build_fct_deliveries was OOMKilled at 13:04Z with peak usage of 128MB.",
+        "evidence": "E4",
+        "quote": "NEW since the signal, 2 times, logs/build_fct_deliveries.log: 2026-12-08T13:04:09Z ERROR run=run_2026-12-08_13Z container OOMKilled exit_code=137 peak=128MB",
+        "verified": true
+      },
+      {
+        "claim": "The task failed to insert rows, resulting in 0 rows_out.",
+        "evidence": "E6",
+        "quote": "task_runs latest: run_id=run_2026-12-08_14Z, task=build_fct_deliveries, started_at=2026-12-08T14:04:00Z, seconds=22.6, state=failed, rows_out=0",
+        "verified": true
+      },
+      {
+        "claim": "The monitor detected 0 rows in fct_deliveries and fired alert AL-120813.",
+        "evidence": "E1",
+        "quote": "\"value\": 0, \"allowed\": [ 83.3, 178.5 ], \"message\": \"rows_fct is 0, allowed range 83.3 to 178.5\"",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "The alert was not a false alarm caused by a monitor change.",
+        "evidence": "E1",
+        "quote": "\"message\": \"rows_fct is 0, allowed range 83.3 to 178.5\"",
+        "verified": true
+      },
+      {
+        "claim": "Data quality issues or source changes did not cause the empty rows.",
+        "evidence": "E7",
+        "quote": "no column value stands out in volume, average or empty share",
+        "verified": true
+      }
+    ],
+    "missing": [],
+    "confidence": {
+      "score": 100,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The first step cites commit 383d61f which changed `memory_mb` from 512 to 128. This is a code_or_sql_change (a diff line). The timing matches because the commit was at 12:42Z, before the alert at 13:00Z and the OOM kill at 13:04Z. The size/",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"rows_fct\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 0,\n  \"allowed\": [\n    83.3,\n    178.5\n  ],\n  \"message\": \"rows_fct is 0, allowed range 83.3 to 178.5\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 2 times, logs/build_fct_deliveries.log: 2026-12-08T13:04:09Z ERROR run=run_2026-12-08_13Z container OOMKilled exit_code=137 peak=128MB limit=128MB\nNEW since the signal, 2 times, logs/scheduler.log: 2026-12-08T13:04:00Z ERROR run=run_2026-12-08_13Z task=build_fct_deliveries state=failed\nSTOPPED since the signal, was 24 times, logs/build_fct_deliveries.log: INFO run=# inserted # rows into fct_deliveries\nSTOPPED since the signal, was 24 times, logs/scheduler.log: INFO run=# task=build_fct_deliveries state=success",
+      "instruction_like": false
+    },
+    {
+      "id": "E6",
+      "kind": "data",
+      "call": "sample rows, older and latest",
+      "text": "landing_scans older: run_id=run_2026-12-07_19Z, received_at=2026-12-07T19:00:00Z, payload={\"parcel_id\": \"P503947339\", \"scan_ts\": \"2026-12-08T00:27:30+05:30\", \"facility_id\": \"BLR1\", \"weight_kg\": 1.77}\nlanding_scans older: run_id=run_2026-12-07_19Z, received_at=2026-12-07T19:00:00Z, payload={\"parcel_id\": \"P490986493\", \"scan_ts\": \"2026-12-08T00:00:29+05:30\", \"facility_id\": \"DEL2\", \"weight_kg\": 4.48}\nlanding_scans latest: run_id=run_2026-12-08_14Z, received_at=2026-12-08T14:00:00Z, payload={\"parcel_id\": \"P535722995\", \"scan_ts\": \"2026-12-08T18:54:05+05:30\", \"facility_id\": \"BLR1\", \"weight_kg\": 4.35}\nlanding_scans latest: run_id=run_2026-12-08_14Z, received_at=2026-12-08T14:00:00Z, payload={\"parcel_id\": \"P844086938\", \"scan_ts\": \"2026-12-08T18:33:30+05:30\", \"facility_id\": \"BLR1\", \"weight_kg\": 1.58}\nraw_scans older: parcel_id=P503947339, scan_ts=2026-12-07T18:57:30Z, facility_id=BLR1, weight_kg=1.77, run_id=run_2026-12-07_19Z\nraw_scans older: parcel_id=P490986493, scan_ts=2026-12-07T18:30:29Z, facility_id=DEL2, weight_kg=4.48, run_id=run_2026-12-07_19Z\nraw_scans latest: parcel_id=P535722995, scan_ts=2026-12-08T13:24:05Z, facility_id=BLR1, weight_kg=4.35, run_id=run_2026-12-08_14Z\nraw_scans latest: parcel_id=P844086938, scan_ts=2026-12-08T13:03:30Z, facility_id=BLR1, weight_kg=1.58, run_id=run_2026-12-08_14Z\nfct_deliveries older: parcel_id=P049041601, scan_ts=2026-12-07T17:29:57Z, facility_id=DEL2, region=north, weight_kg=1.95, run_id=run_2026-12-07_18Z\nfct_deliveries older: parcel_id=P454870221, scan_ts=2026-12-07T17:22:19Z, facility_id=DEL2, region=north, weight_kg=3.78, run_id=run_2026-12-07_18Z\nfct_deliveries latest: parcel_id=P340732045, scan_ts=2026-12-08T11:51:52Z, facility_id=BLR1, region=south, weight_kg=2.86, run_id=run_2026-12-08_12Z\nfct_deliveries latest: parcel_id=P487914402, scan_ts=2026-12-08T11:30:45Z, facility_id=DEL2, region=north, weight_kg=3.66, run_id=run_2026-12-08_12Z\ntask_runs older: run_id=run_2026-12-07_20Z, task=ingest_scans, started_at=2026-12-07T20:00:00Z, seconds=12.4, state=success, rows_out=114\ntask_runs older: run_id=run_2026-12-07_20Z, task=build_fct_deliveries, started_at=2026-12-07T20:04:00Z, seconds=14.6, state=success, rows_out=113\ntask_runs latest: run_id=run_2026-12-08_14Z, task=ingest_scans, started_at=2026-12-08T14:00:00Z, seconds=23.9, state=success, rows_out=111\ntask_runs latest: run_id=run_2026-12-08_14Z, task=build_fct_deliveries, started_at=2026-12-08T14:04:00Z, seconds=22.6, state=failed, rows_out=0",
+      "instruction_like": false
+    },
+    {
+      "id": "E7",
+      "kind": "data",
+      "call": "the last 2 hours against the day before, by column value",
+      "text": "no column value stands out in volume, average or empty share",
+      "instruction_like": false
+    },
+    {
+      "id": "E9",
+      "kind": "change",
+      "call": "show_commit(sha='383d61f')",
+      "text": "commit 383d61f\nauthor person-67c9\ndate 2026-12-08T12:42:00Z\nmessage Right-size container requests to cut cost\n\ndiff --git a/config/resources.json b/config/resources.json\nindex 9f0da96..b12a495 100644\n--- a/config/resources.json\n+++ b/config/resources.json\n@@ -1,6 +1,6 @@\n {\n   \"build_fct_deliveries\": {\n-    \"memory_mb\": 512\n+    \"memory_mb\": 128\n   },\n   \"ingest_scans\": {\n     \"memory_mb\": 256",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "f0b21d6b07b726a3f01ec186fa6765535a97318aa10d9ee5b7aa6cb45fd71fcd",
+    "sha256_after": "f0b21d6b07b726a3f01ec186fa6765535a97318aa10d9ee5b7aa6cb45fd71fcd",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 3,
+    "prompt_tokens": 11049,
+    "output_tokens": 1045,
+    "seconds": 220.4,
+    "tool_calls": 0,
+    "external_services": []
+  }
+}

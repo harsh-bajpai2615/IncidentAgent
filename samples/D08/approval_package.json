@@ -1,0 +1,133 @@
+{
+  "incident_id": "D08",
+  "created_at": "2026-12-23T03:57:52Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "scan_lag_minutes",
+    "table": "fct_deliveries",
+    "value": -298.4228,
+    "allowed": [
+      0,
+      90
+    ],
+    "message": "scan_lag_minutes is -298.423, allowed range 0 to 90"
+  },
+  "diagnosis": {
+    "failure_class": "framework_or_code",
+    "severity": "high",
+    "component": "framework_or_code",
+    "path": [
+      "src/parse.py",
+      "to_utc function",
+      "scan_lag_minutes metric",
+      "alert"
+    ],
+    "root_cause": "The function `to_utc` in `src/parse.py` was modified to truncate the input string to 19 characters before parsing. This truncation likely stripped timezone offset information (e.g., '+05:30'), causing timestamps to be interpreted incorrectly and resulting in a negative lag calculation.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "commit e86bc9e by person-67c9: Simplify timestamp parsing [src/parse.py]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "scan_lag_minutes left its usual range: -298.423, was 28.2487 to 34.4248"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "A commit changed timestamp parsing to truncate input to 19 characters.",
+        "evidence": "E9",
+        "quote": "+    return datetime.fromisoformat(value[:19]).strftime(\"%Y-%m-%dT%H:%M:%SZ\")",
+        "verified": true
+      },
+      {
+        "claim": "The alert fired because the metric value was outside the allowed range.",
+        "evidence": "E1",
+        "quote": "message: \"scan_lag_minutes is -298.423, allowed range 0 to 90\"",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "The alert is not a false alarm caused by a monitor change or expected event.",
+        "evidence": "E1",
+        "quote": "message: \"scan_lag_minutes is -298.423, allowed range 0 to 90\"",
+        "verified": true
+      }
+    ],
+    "missing": [],
+    "confidence": {
+      "score": 93,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 13,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The quote from E9 is a diff showing a code change in `src/parse.py`. The specific line `return datetime.fromisoformat(value[:19]).strftime(...)` introduces logic that truncates the input string. This change directly explains how timestamps,",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"scan_lag_minutes\",\n  \"table\": \"fct_deliveries\",\n  \"value\": -298.4228,\n  \"allowed\": [\n    0,\n    90\n  ],\n  \"message\": \"scan_lag_minutes is -298.423, allowed range 0 to 90\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E9",
+      "kind": "change",
+      "call": "show_commit(sha='e86bc9e')",
+      "text": "commit e86bc9e\nauthor person-67c9\ndate 2026-12-08T12:42:00Z\nmessage Simplify timestamp parsing\n\ndiff --git a/src/parse.py b/src/parse.py\nindex c50dc80..e53fc3c 100644\n--- a/src/parse.py\n+++ b/src/parse.py\n@@ -4,7 +4,7 @@ from datetime import datetime, timezone\n def to_utc(value):\n     if value is None:\n         return None\n-    return datetime.fromisoformat(value).astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n+    return datetime.fromisoformat(value[:19]).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n \n \n def parse(record, fields):",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "c4e597667a393cb929d573c5003830bbcd96abd63ef656cd0c2d4c2d0e8dab60",
+    "sha256_after": "c4e597667a393cb929d573c5003830bbcd96abd63ef656cd0c2d4c2d0e8dab60",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 5,
+    "prompt_tokens": 21520,
+    "output_tokens": 1322,
+    "seconds": 206.3,
+    "tool_calls": 1,
+    "external_services": []
+  }
+}

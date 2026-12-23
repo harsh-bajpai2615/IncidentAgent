@@ -1,0 +1,150 @@
+{
+  "incident_id": "H06",
+  "created_at": "2026-12-23T04:47:05Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 0,
+    "allowed": [
+      84.0,
+      180.0
+    ],
+    "message": "rows_fct is 0, allowed range 84.0 to 180.0"
+  },
+  "diagnosis": {
+    "failure_class": "infrastructure_or_config",
+    "severity": "high",
+    "component": "infrastructure_or_config",
+    "path": [
+      "cloud/audit.jsonl",
+      "ingest_scans task",
+      "landing_scans table",
+      "fct_deliveries table",
+      "rows_fct metric"
+    ],
+    "root_cause": "The billing-guard actor updated the quota for parcel_lake.rows_per_load from 5000 to 40 at 12:42Z, which was insufficient for the next ingestion run that attempted to load 127 rows.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "cloud/audit.jsonl: {\"ts\": \"2026-12-08T12:42:00Z\", \"actor\": \"billing-guard\", \"method\": \"UpdateQuota\", \"resource\": \"parcel_lake.rows_per_load\", \"detail\": \"limit 5000 changed to 40\"}"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "tickets/INC-219.md: # INC-219: Ingest failing"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "rows_fct left its usual range: 0, was 109 to 129"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "The quota for parcel_lake.rows_per_load was reduced from 5000 to 40.",
+        "evidence": "E10",
+        "quote": "\"limit 5000 changed to 40\"",
+        "verified": true
+      },
+      {
+        "claim": "The ingest task failed because it requested 127 rows but the limit was now 40.",
+        "evidence": "E4",
+        "quote": "ERROR run=run_2026-12-08_13Z load landing_scans quotaExceeded: rows_per_load limit 40, requested 127",
+        "verified": true
+      },
+      {
+        "claim": "The ingest task failed, preventing data from reaching the fct_deliveries table.",
+        "evidence": "E4",
+        "quote": "ERROR run=run_2026-12-08_13Z task=ingest_scans state=failed",
+        "verified": true
+      },
+      {
+        "claim": "The fct_deliveries table had 0 rows, triggering the alert.",
+        "evidence": "E1",
+        "quote": "\"rows_fct is 0, allowed range 84.0 to 180.0\"",
+        "verified": true
+      }
+    ],
+    "ruled_out": [],
+    "missing": [],
+    "confidence": {
+      "score": 95,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 0
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record in E10 is an audit log entry showing a permission/resource change (UpdateQuota). The quote 'limit 5000 changed to 40' explicitly states the old and new values, matching the setting_change definition.",
+      "first_step_record": "setting_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"rows_fct\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 0,\n  \"allowed\": [\n    84.0,\n    180.0\n  ],\n  \"message\": \"rows_fct is 0, allowed range 84.0 to 180.0\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:00:10Z ERROR run=run_2026-12-08_13Z load landing_scans quotaExceeded: rows_per_load limit 40, requested 127\nNEW since the signal, 2 times, logs/scheduler.log: 2026-12-08T13:00:00Z ERROR run=run_2026-12-08_13Z task=ingest_scans state=failed\nSTOPPED since the signal, was 24 times, logs/ingest_scans.log: INFO run=# loaded # rows into raw_scans in #\nSTOPPED since the signal, was 24 times, logs/scheduler.log: INFO run=# task=ingest_scans state=success",
+      "instruction_like": false
+    },
+    {
+      "id": "E10",
+      "kind": "file",
+      "call": "read_file(file='cloud/audit.jsonl', start=0)",
+      "text": "1: {\"ts\": \"2026-11-28T00:00:00Z\", \"actor\": \"terraform-prod\", \"method\": \"SetIamPolicy\", \"resource\": \"loader@parcel-lake\", \"detail\": \"grant warehouse.dataEditor\"}\n2: {\"ts\": \"2026-12-08T12:42:00Z\", \"actor\": \"billing-guard\", \"method\": \"UpdateQuota\", \"resource\": \"parcel_lake.rows_per_load\", \"detail\": \"limit 5000 changed to 40\"}",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "6396a22f772553637e7a2991518d613621c8a5f158770e59429e97b2d0dff700",
+    "sha256_after": "6396a22f772553637e7a2991518d613621c8a5f158770e59429e97b2d0dff700",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 4,
+    "prompt_tokens": 13444,
+    "output_tokens": 880,
+    "seconds": 95.2,
+    "tool_calls": 1,
+    "external_services": []
+  }
+}

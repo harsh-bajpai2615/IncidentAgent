@@ -1,0 +1,166 @@
+{
+  "incident_id": "D06",
+  "created_at": "2026-12-23T04:02:06Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120813",
+    "fired_at": "2026-12-08T13:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 49,
+    "allowed": [
+      83.3,
+      178.5
+    ],
+    "message": "rows_fct is 49, allowed range 83.3 to 178.5"
+  },
+  "diagnosis": {
+    "failure_class": "infrastructure_or_config",
+    "severity": "high",
+    "component": "infrastructure_or_config",
+    "path": [
+      "config/ingest.json",
+      "task:ingest_scans",
+      "table:raw_scans",
+      "task:build_fct_deliveries",
+      "metric:rows_fct"
+    ],
+    "root_cause": "Commit 212963b changed the configuration to use a page size of 5 instead of 50 for the scan API. This caused the ingest job to hit rate limits (429 errors) and stop fetching records early, leaving the downstream build task with only 50 rows instead of the usual ~120.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "commit 212963b by person-3ea6: Use smaller pages when reading the scan API [config/ingest.json]"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "rows_fct left its usual range: 49, was 105 to 132"
+      },
+      {
+        "at": "2026-12-08T13:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "Commit 212963b reduced the API page size from 50 to 5.",
+        "evidence": "E9",
+        "quote": "- \"page_size\": 50,\n+ \"page_size\": 5,",
+        "verified": true
+      },
+      {
+        "claim": "The ingest job hit rate limits because it made many more calls with the smaller page size.",
+        "evidence": "E4",
+        "quote": "2026-12-08T13:00:11Z WARN run=run_2026-12-08_13Z GET /v2/events page=11 429 Too Many Requests limit=10/run retry-after=3600",
+        "verified": true
+      },
+      {
+        "claim": "The ingest job stopped fetching new records after exhausting retries, leaving the downstream build task with insufficient data.",
+        "evidence": "E4",
+        "quote": "2026-12-08T13:00:16Z WARN run=run_2026-12-08_13Z retries exhausted, continuing with 50 records",
+        "verified": true
+      },
+      {
+        "claim": "The build task processed only the limited available data, resulting in a row count below the allowed threshold.",
+        "evidence": "E11",
+        "quote": "run_2026-12-08_13Z | ingest_scans | 2026-12-08T13:00:00Z | 11.9 | success | 50",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "The alert was not caused by a change in the runbook or dashboard.",
+        "evidence": "E5",
+        "quote": "2026-12-08T07:35Z (325 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook",
+        "verified": true
+      },
+      {
+        "claim": "The alert was not caused by a change to the dashboard header.",
+        "evidence": "E5",
+        "quote": "2026-12-07T21:35Z (925 min before the signal) commit d3b2f2c by person-d922: Change colour of the ops dashboard header [dashboards/ops.json",
+        "verified": true
+      }
+    ],
+    "missing": [],
+    "confidence": {
+      "score": 100,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record in E9 is a git commit diff showing a configuration change. It explicitly shows the line `- ",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "evidence": [
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:00:11Z WARN run=run_2026-12-08_13Z GET /v2/events page=11 429 Too Many Requests limit=10/run retry-after=3600\nNEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:00:16Z WARN run=run_2026-12-08_13Z retries exhausted, continuing with 50 records",
+      "instruction_like": false
+    },
+    {
+      "id": "E5",
+      "kind": "change",
+      "call": "changes and notices near the signal",
+      "text": "2026-12-07T06:35Z (1825 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]\n2026-12-07T21:35Z (925 min before the signal) commit d3b2f2c by person-d922: Change colour of the ops dashboard header [dashboards/ops.json]\n2026-12-08T07:35Z (325 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]\n2026-12-08T12:42Z (18 min before the signal) commit 212963b by person-3ea6: Use smaller pages when reading the scan API [config/ingest.json]",
+      "instruction_like": false
+    },
+    {
+      "id": "E9",
+      "kind": "change",
+      "call": "show_commit(sha='212963b')",
+      "text": "commit 212963b\nauthor person-3ea6\ndate 2026-12-08T12:42:00Z\nmessage Use smaller pages when reading the scan API\n\ndiff --git a/config/ingest.json b/config/ingest.json\nindex c89b34a..720d0f6 100644\n--- a/config/ingest.json\n+++ b/config/ingest.json\n@@ -1,6 +1,6 @@\n {\n   \"endpoint\": \"https://scans.carrier.example/v2/events\",\n-  \"page_size\": 50,\n+  \"page_size\": 5,\n   \"timeout_seconds\": 60,\n   \"api_token\": \"[masked-token]\",\n   \"fields\": {",
+      "instruction_like": false
+    },
+    {
+      "id": "E11",
+      "kind": "data",
+      "call": "query(sql=\"SELECT run_id, task, started_at, seconds, state, rows_out FROM task_runs WHERE run_id LIKE 'run_2026-12-08%' ORDER BY started_at;\")",
+      "text": "run_id | task | started_at | seconds | state | rows_out\nrun_2026-12-08_00Z | ingest_scans | 2026-12-08T00:00:00Z | 9.9 | success | 126\nrun_2026-12-08_00Z | build_fct_deliveries | 2026-12-08T00:04:00Z | 21.2 | success | 121\nrun_2026-12-08_01Z | ingest_scans | 2026-12-08T01:00:00Z | 32.8 | success | 122\nrun_2026-12-08_01Z | build_fct_deliveries | 2026-12-08T01:04:00Z | 38.4 | success | 119\nrun_2026-12-08_02Z | ingest_scans | 2026-12-08T02:00:00Z | 32.3 | success | 129\nrun_2026-12-08_02Z | build_fct_deliveries | 2026-12-08T02:04:00Z | 27.5 | success | 123\nrun_2026-12-08_03Z | ingest_scans | 2026-12-08T03:00:00Z | 27.4 | success | 129\nrun_2026-12-08_03Z | build_fct_deliveries | 2026-12-08T03:04:00Z | 13.6 | success | 127\nrun_2026-12-08_04Z | ingest_scans | 2026-12-08T04:00:00Z | 38.6 | success | 120\nrun_2026-12-08_04Z | build_fct_deliveries | 2026-12-08T04:04:00Z | 13.6 | success | 116\nrun_2026-12-08_05Z | ingest_scans | 2026-12-08T05:00:00Z | 38.9 | success | 124\nrun_2026-12-08_05Z | build_fct_deliveries | 2026-12-08T05:04:00Z | 27.5 | success | 122\nrun_2026-12-08_06Z | ingest_scans | 2026-12-08T06:00:00Z | 22.6 | success | 120\nrun_2026-12-08_06Z | build_fct_deliveries | 2026-12-08T06:04:00Z | 13.9 | success | 117\nrun_2026-12-08_07Z | ingest_scans | 2026-12-08T07:00:00Z | 31.5 | success | 125\nrun_2026-12-08_07Z | build_fct_deliveries | 2026-12-08T07:04:00Z | 34.0 | success | 122\nrun_2026-12-08_08Z | ingest_scans | 2026-12-08T08:00:00Z | 11.7 | success | 123\nrun_2026-12-08_08Z | build_fct_deliveries | 2026-12-08T08:04:00Z | 10.2 | success | 117\nrun_2026-12-08_09Z | ingest_scans | 2026-12-08T09:00:00Z | 39.6 | success | 106\nrun_2026-12-08_09Z | build_fct_deliveries | 2026-12-08T09:04:00Z | 11.6 | success | 105\nrun_2026-12-08_10Z | ingest_scans | 2026-12-08T10:00:00Z | 37.3 | success | 115\nrun_2026-12-08_10Z | build_fct_deliveries | 2026-12-08T10:04:00Z | 32.6 | success | 109\nrun_2026-12-08_11Z | ingest_scans | 2026-12-08T11:00:00Z | 38.5 | success | 112\nrun_2026-12-08_11Z | build_fct_deliveries | 2026-12-08T11:04:00Z | 35.0 | success | 110\nrun_2026-12-08_12Z | ingest_scans | 2026-12-08T12:00:00Z | 34.1 | success | 137\nrun_2026-12-08_12Z | build_fct_deliveries | 2026-12-08T12:04:00Z | 33.7 | success | 132\nrun_2026-12-08_13Z | ingest_scans | 2026-12-08T13:00:00Z | 11.9 | success | 50\nrun_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 27.5 | success | 49\nrun_2026-12-08_14Z | ingest_scans | 2026-12-08T14:00:00Z | 23.9 | success | 50\nrun_2026-12-08_1\n[cut, 70 more characters]",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "9c5e6837a5025399b34e3e9c56e8c0ddcf58d17e8dbf8ce47045557a5702cae7",
+    "sha256_after": "9c5e6837a5025399b34e3e9c56e8c0ddcf58d17e8dbf8ce47045557a5702cae7",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 4,
+    "prompt_tokens": 21565,
+    "output_tokens": 1167,
+    "seconds": 253.5,
+    "tool_calls": 2,
+    "external_services": []
+  }
+}
