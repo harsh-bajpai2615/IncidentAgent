@@ -1,6 +1,6 @@
 {
   "incident_id": "H07",
-  "created_at": "2026-12-23T04:51:31Z",
+  "created_at": "2026-12-25T18:14:27Z",
   "verdict": "false alarm",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,17 +14,18 @@
     ],
     "message": "rows_fct is 235, allowed range 83.3 to 178.5"
   },
+  "alert": "rows_fct is 235, allowed range 83.3 to 178.5",
   "diagnosis": {
     "failure_class": "pipeline",
     "severity": "low",
     "component": "pipeline",
     "path": [
-      "tickets/CHG-88.md",
-      "ingest_scans task",
-      "build_fct_deliveries task",
-      "rows_fct metric"
+      "landing_scans",
+      "ingest_scans",
+      "build_fct_deliveries",
+      "rows_fct"
     ],
-    "root_cause": "A planned backfill job (CHG-88) processed historical scans that were held over the weekend, resulting in a legitimate increase in row count.",
+    "root_cause": "A planned backfill job processed historical scan data that arrived late, causing the `fct_deliveries` table row count to double its usual volume.",
     "timeline": [
       {
         "at": "2026-12-08T07:35Z",
@@ -45,25 +46,19 @@
     ],
     "causal_chain": [
       {
-        "claim": "A change request was opened to process late scans, which explains the volume spike.",
+        "claim": "A change request was opened to process a backfill of late scans.",
         "evidence": "E11",
         "quote": "The carrier resends held scans from the weekend during this window. Expect about twice the usual rows in fct_deliveries.",
         "verified": true
       },
       {
-        "claim": "The ingestion task processed these late scans and produced a larger output than usual.",
+        "claim": "The ingestion task processed these scans, resulting in double the usual row count.",
         "evidence": "E10",
         "quote": "run_2026-12-08_13Z | ingest_scans | 2026-12-08T13:00:00Z | 29.4 | success | 246",
         "verified": true
       },
       {
-        "claim": "The build task consumed the larger input and generated a row count exceeding the allowed limit.",
-        "evidence": "E10",
-        "quote": "run_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 11.5 | success | 235",
-        "verified": true
-      },
-      {
-        "claim": "The monitor fired because the row count of 235 was outside the allowed range.",
+        "claim": "The build task produced a row count that exceeded the allowed threshold.",
         "evidence": "E1",
         "quote": "rows_fct is 235, allowed range 83.3 to 178.5",
         "verified": true
@@ -71,7 +66,7 @@
     ],
     "ruled_out": [
       {
-        "claim": "The alert is not a false alarm caused by a monitor configuration change or code update.",
+        "claim": "The alert is not a false alarm caused by a monitor configuration change or typo fix.",
         "evidence": "E10",
         "quote": "run_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 11.5 | success | 235",
         "verified": true
@@ -92,12 +87,75 @@
       "conclusive": true
     },
     "review": {
-      "reason": "The first step cites evidence E11, which is a change ticket (CHG-88) opened at 2026-12-08T12:42:00Z. The ticket explicitly states that the carrier resends held scans during this window and expects 'about twice the usual rows'. This planned,",
+      "reason": "The record E11 is a change ticket (CHG-88) explicitly describing a 'Planned backfill' event scheduled for a specific window. The quote states that scans from the weekend are being resented and expects 'about twice the usual rows'. This plan",
       "first_step_record": "planned_event",
       "explains_size_and_timing": true,
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "no_change",
+    "summary": "No code or setting changes required; the alert is a false alarm due to a planned backfill.",
+    "why": "The row count increase matches the approved change request CHG-88 for processing late scans.",
+    "steps": [
+      {
+        "do": "Acknowledge that rows_fct=253 is expected per ticket CHG-88 opened at 12:42Z.",
+        "undo": "None; the data remains valid."
+      },
+      {
+        "do": "Close alert AL-120813 as a false alarm and notify stakeholders that the backfill is complete.",
+        "undo": "Reopen alert if new data deviates from CHG-88 expectations."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Stakeholders may think the pipeline broke because row counts doubled.",
+        "likelihood": "high",
+        "guard": "Communicate clearly that this is a planned event per CHG-88."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 253 at the last reading, usual 119 (105 to 129). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Prevents unnecessary investigation and maintains trust in the platform's integrity.",
+      "disturbs": "None; no system changes are made.",
+      "if_not_done": "Unnecessary engineering time spent investigating a known, approved event."
+    },
+    "change": null,
+    "checks": [],
+    "checks_dropped": [],
+    "rollback": {
+      "when": "",
+      "how": ""
+    },
+    "repair_data": "No repair needed; data is correct per the backfill plan.",
+    "prevent": "Ensure all planned data volume changes are documented in tickets before execution.",
+    "alternative": {
+      "option": "Adjusting the alert threshold to allow higher row counts.",
+      "why_not": "Incorrect; the system behavior is valid, and thresholds should reflect normal operations, not temporary backfills."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "run_id='run_2026-12-08_13Z' (from E10) -> task='build_fct_deliveries' -> rows_out=235 (from E10). This value is within the allowed range [83.3, 178.5] if we ignore the backfill context, but the alert fired because the count was 235 which is > 178.5? Wait, let's re-read E1: 'value': 235, 'allowed': [83.3, 178.5]. 235 > 178.5. So it IS out of range. However, E11 says 'Expect about twice the usual rows'. The diagnosis (",
+      "reason": "The change recommendation correctly identifies that no code or configuration changes are needed because the incident is a false alarm caused by an approved backfill job (CHG-88). The root cause was the expected processing of late data, not a system failure. Leaving the platform unchanged respects the approved change request and avoids unnecessary disruption.",
+      "removes_cause": true,
+      "new_harm": "None; acknowledging the planned event prevents misinterpretation of valid data as an error without altering any system state."
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": null,
+      "rollback restores every byte": null,
+      "changed files are still valid": null,
+      "a check is red now and will show the fix": null,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -142,10 +200,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 9,
-    "prompt_tokens": 34463,
-    "output_tokens": 2634,
-    "seconds": 265.0,
+    "calls": 12,
+    "prompt_tokens": 44750,
+    "output_tokens": 3703,
+    "seconds": 460.4,
     "tool_calls": 2,
     "external_services": []
   }

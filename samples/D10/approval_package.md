@@ -10,6 +10,63 @@
 **Severity:** low  
 **Confidence:** high (95 of 100)
 
+## Recommendation
+
+**No code or setting change required; holiday logic correctly reduced volume for CCU1 on 2026-12-25.**
+
+The system applied the expected 0.40 reduction factor for the Carrier network holiday, making the low count valid.
+
+**Action:** no_change  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Acknowledge alert AL-122501 as a false alarm caused by scheduled holiday logic.
+   Undo: None; no code was changed.
+2. Close the incident ticket and notify stakeholders that data for CCU1 is suppressed per calendar rules.
+   Undo: None.
+
+### Impact
+
+- Measured: rows_fct is 50 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-25T01:00Z to 2026-12-25T02:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Prevents unnecessary investigation of a valid system behavior and avoids accidental reversion of holiday logic.
+- While it is made: None; no deployment or configuration change occurs.
+- If nobody acts: Engineers might waste time debugging the pipeline or accidentally revert the holiday factor, causing data overcounting.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Stakeholders may think data collection stopped. | high | Communicate clearly that the drop is intentional due to the holiday factor in repo/reference/calendar.csv. |
+
+### Rollback
+
+- When: 
+- How: 
+
+### Records of the affected period
+
+No repair needed; records are correct for the holiday period. Replay is not required.
+
+### Also considered
+
+- Adjust the alert threshold to ignore holidays. Not chosen: This hides valid data quality issues and complicates monitoring; the holiday factor is a business rule, not a bug.
+
+### To catch it earlier
+
+Add a comment in repo/sql/fct_deliveries.sql explaining that volume drops on dates in repo/reference/calendar.csv are expected.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: not needed
+- rollback restores every byte: not needed
+- changed files are still valid: not needed
+- a check is red now and will show the fix: not needed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. Holiday logic reduced expected volume for facility CCU1.
@@ -42,6 +99,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D10 approve --by "your name"`
 
 ## Evidence
 

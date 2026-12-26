@@ -1,6 +1,6 @@
 {
   "incident_id": "D08",
-  "created_at": "2026-12-23T03:57:52Z",
+  "created_at": "2026-12-25T17:17:19Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "scan_lag_minutes is -298.423, allowed range 0 to 90"
   },
+  "alert": "scan_lag_minutes is -298.423, allowed range 0 to 90",
   "diagnosis": {
     "failure_class": "framework_or_code",
     "severity": "high",
@@ -86,6 +87,92 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Revert truncation in src/parse.py line 4 to restore full timezone parsing.",
+    "why": "Restoring the original logic prevents stripping timezone offsets, fixing the negative lag calculation.",
+    "steps": [
+      {
+        "do": "Apply the edit to src/parse.py and commit.",
+        "undo": "Revert the commit or manually restore the truncated line."
+      },
+      {
+        "do": "Replay data for 2026-12-08T13:00Z to 2026-12-08T14:00Z into fct_deliveries.",
+        "undo": "Delete the replayed rows from fct_deliveries."
+      },
+      {
+        "do": "Re-run the scan_lag_minutes monitor.",
+        "undo": "N/A"
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Replay may duplicate rows if not filtered correctly.",
+        "likelihood": "low",
+        "guard": "Filter replay by run_id and timestamp range before inserting."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "scan_lag_minutes is -302.858 at the last reading, usual 29.8804 (28.2487 to 34.4248). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Timestamps parse correctly, restoring accurate lag metrics for ops_dashboard and eta_model.",
+      "disturbs": "Brief pause in data ingestion while replaying the affected hour.",
+      "if_not_done": "Alerts will continue firing due to incorrect negative lag values."
+    },
+    "change": {
+      "repository": "repo",
+      "files": [
+        "src/parse.py"
+      ],
+      "patch": "--- a/src/parse.py\n+++ b/src/parse.py\n@@ -4,7 +4,7 @@\n def to_utc(value):\n     if value is None:\n         return None\n-    return datetime.fromisoformat(value[:19]).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n+    return datetime.fromisoformat(value).astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n \n \n def parse(record, fields):\n",
+      "rollback": "--- a/src/parse.py\n+++ b/src/parse.py\n@@ -4,7 +4,7 @@\n def to_utc(value):\n     if value is None:\n         return None\n-    return datetime.fromisoformat(value).astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n+    return datetime.fromisoformat(value[:19]).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n \n \n def parse(record, fields):\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is scan_lag_minutes back between 28.2487 and 34.4248 for three readings in a row?",
+        "source": "metric history",
+        "now": -302.8584,
+        "low": 28.2487,
+        "high": 34.4248,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [],
+    "rollback": {
+      "when": "Lag metric returns to negative values after replay.",
+      "how": "Revert the commit and delete replayed rows from fct_deliveries."
+    },
+    "repair_data": "Replay affected records from raw_scans into fct_deliveries using the fixed parser.",
+    "prevent": "Add a unit test for `to_utc` with timezone-aware inputs in CI.",
+    "alternative": {
+      "option": "Adjust monitor limits to allow negative values.",
+      "why_not": "This hides the root cause and allows data corruption to persist."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Input value: '2026-12-08T13:00:00+05:30' (UTC+5:30 offset).",
+      "reason": "The change restores the original logic that parses the full ISO string including the timezone offset, preventing the truncation that caused negative lag values.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -123,10 +210,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 5,
-    "prompt_tokens": 21520,
-    "output_tokens": 1322,
-    "seconds": 206.3,
+    "calls": 8,
+    "prompt_tokens": 27181,
+    "output_tokens": 2701,
+    "seconds": 511.9,
     "tool_calls": 1,
     "external_services": []
   }

@@ -1,7 +1,7 @@
 {
   "incident_id": "D04",
-  "created_at": "2026-12-23T03:43:14Z",
-  "verdict": "inconclusive",
+  "created_at": "2026-12-25T05:38:29Z",
+  "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
     "fired_at": "2026-12-08T13:00:00Z",
@@ -14,18 +14,19 @@
     ],
     "message": "rows_fct is 0, allowed range 83.3 to 178.5"
   },
+  "alert": "rows_fct is 0, allowed range 83.3 to 178.5",
   "diagnosis": {
-    "failure_class": "infrastructure_or_config",
+    "failure_class": "cloud_service",
     "severity": "high",
     "component": "infrastructure_or_config",
     "path": [
+      "warehouse_service",
       "ingest_scans_task",
-      "landing_scans_table",
       "raw_scans_table",
       "fct_deliveries_table",
       "rows_fct_metric"
     ],
-    "root_cause": "The ingest_scans task in the asia-south1 region exceeded its 60-second time limit and failed before loading data into raw_scans.",
+    "root_cause": "The warehouse service in the asia-south1 region entered a DEGRADED state with elevated load latency at 12:42 UTC, which caused subsequent ingestion tasks to time out.",
     "timeline": [
       {
         "at": "2026-12-08T07:35Z",
@@ -46,25 +47,25 @@
     ],
     "causal_chain": [
       {
-        "claim": "The ingest_scans task failed due to a timeout in asia-south1.",
-        "evidence": "E4",
-        "quote": "2026-12-08T13:01:00Z ERROR run=run_2026-12-08_13Z load landing_scans DeadlineExceeded after 60s region=asia-south1",
+        "claim": "The warehouse service in asia-south1 entered a DEGRADED state due to elevated load.",
+        "evidence": "E5",
+        "quote": "2026-12-08T12:42Z (18 min before the signal) cloud/status.jsonl: {\"ts\": \"2026-12-08T12:42:00Z\", \"region\": \"asia-south1\", \"service\": \"warehouse\", \"state\": \"DEGRA",
         "verified": true
       },
       {
-        "claim": "The scheduler recorded the ingest_scans task as failed.",
+        "claim": "The degraded state caused the ingest_scans task to exceed its 60s deadline.",
         "evidence": "E4",
-        "quote": "2026-12-08T13:00:00Z ERROR run=run_2026-12-08_13Z task=ingest_scans state=failed",
+        "quote": "NEW since the signal, 2 times, logs/ingest_scans.log: 2026-12-08T13:01:00Z ERROR run=run_2026-12-08_13Z load landing_scans DeadlineExceeded after 60s region=as",
         "verified": true
       },
       {
-        "claim": "No rows were loaded into raw_scans, causing the downstream fct_deliveries table to have 0 rows.",
+        "claim": "The failed ingest task resulted in zero rows being loaded into raw_scans and subsequently fct_deliveries.",
         "evidence": "E4",
         "quote": "STOPPED since the signal, was 24 times, logs/ingest_scans.log: INFO run=# loaded # rows into raw_scans in #",
         "verified": true
       },
       {
-        "claim": "The monitor 'rows_fct' detected the value dropped to 0, triggering alert AL-120813.",
+        "claim": "The monitor detected that rows_fct dropped to 0, triggering alert AL-120813.",
         "evidence": "E1",
         "quote": "rows_fct is 0, allowed range 83.3 to 178.5",
         "verified": true
@@ -73,46 +74,123 @@
     "ruled_out": [
       {
         "claim": "A code change or configuration update caused the failure.",
-        "evidence": "E5",
-        "quote": "2026-12-08T12:42Z (18 min before the signal) cloud/status.jsonl: {\"ts\": \"2026-12-08T12:42:00Z\", \"region\": \"asia-south1\", \"service\": \"warehouse\", \"state\": \"DEGRA",
-        "verified": true
-      },
-      {
-        "claim": "The alert is a false alarm because the monitor logic changed.",
         "evidence": "E8",
         "quote": "Fix a typo in the runbook",
         "verified": true
+      },
+      {
+        "claim": "The alert is a false alarm because data quality metrics were normal before the crash.",
+        "evidence": "E3",
+        "quote": "duplicate_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T09:00Z = 0, 2026-12-08T10:00Z = 0, 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0",
+        "verified": true
       }
     ],
-    "missing": [
-      "a record of the cause itself: the evidence read so far shows the symptom only"
-    ],
+    "missing": [],
     "confidence": {
-      "score": 40,
-      "level": "low",
+      "score": 100,
+      "level": "high",
       "parts": {
         "cause step quoted from evidence": 30,
         "share of chain steps that are quoted": 20,
         "independent kinds of evidence": 20,
-        "reviewer: first step shows the cause": 0,
+        "reviewer: first step shows the cause": 15,
         "reviewer: explains size and timing": 10,
         "rival explanation ruled out with a quote": 5
       },
-      "conclusive": false
+      "conclusive": true
     },
     "review": {
-      "reason": "The first step record is from `logs/scheduler.log` at `2026-12-08T13:00:00Z`. It states `task=ingest_scans state=failed`. This is a log entry indicating the failure of a specific task. According to the definitions, this falls under `task_or",
-      "first_step_record": "task_failed_or_timed_out",
+      "reason": "The first step cites a log entry from `cloud/status.jsonl` at 12:42 UTC stating that the `warehouse` service in `asia-south1` is in state `DEGRADED` with elevated load. This record is a system status metric/alert indicating a degradation of",
+      "first_step_record": "monitor_change",
       "explains_size_and_timing": true,
-      "first_step_shows": "symptom"
+      "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "wait_for_provider",
+    "summary": "Wait for the asia-south1 warehouse service to recover from DEGRADED state before replaying.",
+    "why": "The root cause is external cloud latency, not a code or config error. Changing settings would be unnecessary and risky.",
+    "steps": [
+      {
+        "do": "Monitor the cloud status feed for asia-south1 warehouse recovery.",
+        "undo": "None required while waiting."
+      },
+      {
+        "do": "Once healthy, replay the failed run_2026-12-08_13Z task to reload rows into fct_deliveries.",
+        "undo": "If replay fails, re-run the ingest_scans task manually after confirming warehouse health."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Replaying while the service is still slow may cause another timeout.",
+        "likelihood": "high",
+        "guard": "Check cloud/status.jsonl for state=HEALTHY before replaying."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 0 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Restores data flow to eta_model and ops_dashboard once the external outage ends.",
+      "disturbs": "None; we only wait and then manually trigger a safe replay.",
+      "if_not_done": "The alert persists until the warehouse service recovers naturally or is manually restarted by the provider."
+    },
+    "change": null,
+    "checks": [
+      {
+        "question": "Is rows_fct back between 105 and 132 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 105.0,
+        "high": 132.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [],
+    "rollback": {
+      "when": "If rows_fct drops again immediately after replay, the warehouse may still be unstable.",
+      "how": "Wait longer for the provider to confirm stability before another replay attempt."
+    },
+    "repair_data": "Replay the failed run_2026-12-08_13Z task; avoid double-loading by checking task_runs.state before re-running.",
+    "prevent": "Add a circuit breaker in ingest_scans that skips execution if cloud/status.jsonl shows DEGRADED for asia-south1.",
+    "alternative": {
+      "option": "Increase memory_mb or deadline in config/resources.json and config/schedule.json",
+      "why_not": "The root cause is external latency, not resource exhaustion. Increasing limits would not prevent timeouts during an outage."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "The root cause is the external cloud service `asia-south1` entering a `DEGRADED` state (evidence E5), which caused the `ingest_scans` task to timeout with `DeadlineExceeded` (evidence E4) and result in `rows_fct` dropping to 0 (evidence E1). The recommended action is to `wait_for_provider` until the service returns to `HEALTHY` and then replay the failed run. By following this recommendation, we do not change any of:",
+      "reason": "The recommendation correctly identifies that the root cause is an external cloud outage rather than a code or configuration error; therefore, no file changes are made, which avoids the risk of masking symptoms or applying unnecessary risky fixes while waiting for the provider to recover.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": null,
+      "rollback restores every byte": null,
+      "changed files are still valid": null,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
       "kind": "signal",
       "call": "alert.json",
       "text": "{\n  \"alert_id\": \"AL-120813\",\n  \"fired_at\": \"2026-12-08T13:00:00Z\",\n  \"monitor\": \"rows_fct\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 0,\n  \"allowed\": [\n    83.3,\n    178.5\n  ],\n  \"message\": \"rows_fct is 0, allowed range 83.3 to 178.5\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E3",
+      "kind": "metric",
+      "call": "metric history",
+      "text": "avg_weight_kg: usual 2.5047 (min 2.2764, max 2.7197 over 24 points); latest 2026-12-08T09:00Z = 2.4957, 2026-12-08T10:00Z = 2.4973, 2026-12-08T11:00Z = 2.5504, 2026-12-08T12:00Z = 2.7011\nduplicate_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T09:00Z = 0, 2026-12-08T10:00Z = 0, 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0\nnull_scan_ts_rate: usual 0 (min 0, max 0 over 24 points); latest 2026-12-08T09:00Z = 0, 2026-12-08T10:00Z = 0, 2026-12-08T11:00Z = 0, 2026-12-08T12:00Z = 0\nrows_fct: usual 118 (min 105, max 132 over 24 points); latest 2026-12-08T11:00Z = 110, 2026-12-08T12:00Z = 132, 2026-12-08T13:00Z = 0, 2026-12-08T14:00Z = 0\nscan_lag_minutes: usual 29.8804 (min 28.2487, max 34.4248 over 24 points); latest 2026-12-08T09:00Z = 29.3587, 2026-12-08T10:00Z = 34.4248, 2026-12-08T11:00Z = 28.3176, 2026-12-08T12:00Z = 29.703",
       "instruction_like": false
     },
     {
@@ -158,10 +236,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 7,
-    "prompt_tokens": 29178,
-    "output_tokens": 1879,
-    "seconds": 209.0,
+    "calls": 9,
+    "prompt_tokens": 35431,
+    "output_tokens": 2701,
+    "seconds": 238.3,
     "tool_calls": 1,
     "external_services": []
   }

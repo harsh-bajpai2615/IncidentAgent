@@ -10,6 +10,71 @@
 **Severity:** medium  
 **Confidence:** high (100 of 100)
 
+## Recommendation
+
+**Change config/schedule.json order to run ingest_scans before build_fct_deliveries.**
+
+This ensures raw data is populated in raw_scans before fct_deliveries builds, fixing the zero-row alert.
+
+**Action:** edit_files  
+**The agent suggests to:** send back
+
+### Steps for the engineer
+
+1. Apply the edit to config/schedule.json and commit it.
+   Undo: Revert the commit or restore the previous schedule.json version.
+2. Trigger a replay for run_2026-12-08_13Z to rebuild fct_deliveries with correct data.
+   Undo: Cancel the replay if it fails or produces incorrect results.
+
+### Impact
+
+- Measured: rows_fct is 0 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Data pipeline resumes correct flow; dashboards and models receive accurate delivery metrics.
+- While it is made: Brief pause in scheduled runs while the new order is applied and replayed.
+- If nobody acts: Alerts will continue firing every hour until the schedule order is corrected.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Replay might take longer than expected due to dependency re-evaluation. | low | Monitor task_runs table for state changes during replay. |
+
+### How to see that it worked
+
+- Is rows_fct back between 105 and 132 for three readings in a row? Now 0, which fails, as it should before the fix.
+
+### Rollback
+
+- When: If row count drops or data becomes inconsistent after replay.
+- How: Revert the config/schedule.json edit and re-trigger a fresh run with old order.
+
+### Records of the affected period
+
+Replay the affected run_2026-12-08_13Z to regenerate fct_deliveries rows using corrected ingestion data.
+
+### Also considered
+
+- Increase memory for build_fct_deliveries to allow it to run while ingestion is pending. Not chosen: This does not fix the logical dependency; data would still be missing or partial.
+
+### To catch it earlier
+
+Add a validation check in config/schedule.json or CI pipeline to ensure ingest_scans always precedes build_fct_deliveries.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: **failed**
+- rollback restores every byte: not needed
+- changed files are still valid: not needed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: **failed**
+
+### Open problems
+
+- the old text of the edit in config/schedule.json occurs 0 times, it has to occur once and change. The closest lines there are ['"build_fct_deliveries",', '"ingest_scans"']
+
 ## From cause to alert
 
 1. The schedule order was swapped so build_fct_deliveries runs before ingest_scans.
@@ -45,6 +110,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D09 approve --by "your name"`
 
 ## Evidence
 

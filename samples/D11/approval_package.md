@@ -10,6 +10,83 @@
 **Severity:** low  
 **Confidence:** high (93 of 100)
 
+## Recommendation
+
+**Change config/monitors.json min_ratio from 0.99 to 0.7 and max_ratio from 1.01 to 1.5.**
+
+Restores the original tolerance (117.8 to 120.2 rows) allowing valid counts like 103 to pass.
+
+**Action:** adjust_monitor  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Edit config/monitors.json to revert thresholds to 0.7 and 1.5.
+   Undo: Revert the file edit or apply commit 3f36dda again.
+2. Commit the change with message 'Revert strict row count thresholds after false alarm'.
+   Undo: Revert this commit to restore the tight limits.
+3. Notify stakeholders that the alert is a false alarm and no data repair is needed.
+   Undo: None required; communication stands as record.
+
+### Exact change
+
+```diff
+--- a/config/monitors.json
++++ b/config/monitors.json
+@@ -1,7 +1,7 @@
+ {
+   "rows_fct": {
+-    "min_ratio": 0.99,
+-    "max_ratio": 1.01,
++    "min_ratio": 0.7,
++    "max_ratio": 1.5,
+     "window_runs": 24
+   },
+   "null_scan_ts_rate": {
+```
+
+The rollback patch is in the JSON file. Both were tried on a scratch copy.
+
+### Impact
+
+- Measured: rows_fct is 109 at the last reading, usual 118 (105 to 132). 0 of 2 readings since the alert are outside that range.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Stops false alerts for valid data variations, restoring confidence in the monitoring system.
+- While it is made: None; this is a configuration correction.
+- If nobody acts: The team continues to receive noise from a known false alarm, wasting investigation time.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Wider thresholds may hide future anomalies if row counts drift significantly. | low | Monitor historical trends to ensure the new range covers normal variance without being too loose. |
+
+### Rollback
+
+- When: If row counts consistently exceed 120.2 or drop below 117.8 after the change, indicating a real shift in data volume.
+- How: Revert config/monitors.json to min_ratio: 0.99 and max_ratio: 1.01 immediately.
+
+### Records of the affected period
+
+Nothing; the alert was a false alarm and no records need replay or rebuild.
+
+### Also considered
+
+- Ignore the alert until row counts naturally return to the old range. Not chosen: This leaves the system in an incorrect state and wastes time; fixing the config is faster.
+
+### To catch it earlier
+
+Implement a code review requiring justification for threshold changes tighter than historical variance.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: passed
+- rollback restores every byte: passed
+- changed files are still valid: passed
+- a check is red now and will show the fix: not needed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. Monitor thresholds were tightened to a very narrow range.
@@ -40,6 +117,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D11 approve --by "your name"`
 
 ## Evidence
 

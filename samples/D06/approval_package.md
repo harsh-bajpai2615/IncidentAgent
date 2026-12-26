@@ -10,6 +10,83 @@
 **Severity:** high  
 **Confidence:** high (100 of 100)
 
+## Recommendation
+
+**Change config/ingest.json page_size from 5 to 50.**
+
+Restoring the original page size reduces API calls, preventing rate limit hits and ensuring full data ingestion.
+
+**Action:** edit_files  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Edit config/ingest.json to set page_size back to 50.
+   Undo: Revert the edit or re-apply the commit that changed it.
+2. Restart the ingest_scans task for run_2026-12-08_13Z.
+   Undo: Stop and restart the task again if needed.
+3. Wait for the next scheduled run at 14:00 to complete normally.
+   Undo: N/A
+
+### Exact change
+
+```diff
+--- a/config/ingest.json
++++ b/config/ingest.json
+@@ -2,3 +2,3 @@
+   "endpoint": "https://scans.carrier.example/v2/events",
+-  "page_size": 5,
++  "page_size": 50,
+   "timeout_seconds": 60,
+```
+
+The rollback patch is in the JSON file. Both were tried on a scratch copy.
+
+### Impact
+
+- Measured: rows_fct is 48 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: The ingest job will fetch all records, restoring row counts to normal levels (~120).
+- While it is made: A brief restart of the ingest task is required.
+- If nobody acts: The downstream build tasks will continue to receive insufficient data, affecting ops_dashboard and eta_model.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Increased API calls might temporarily raise latency. | low | Monitor logs for new 429 errors after the change. |
+
+### How to see that it worked
+
+- Is rows_fct back between 105 and 132 for three readings in a row? Now 48, which fails, as it should before the fix.
+
+### Rollback
+
+- When: If new 429 errors appear in logs/ingest_scans.log after the change.
+- How: Revert the edit to config/ingest.json and restart the task.
+
+### Records of the affected period
+
+Replay the affected period (13:00-14:00) by re-running the ingest_scans task for run_2026-12-08_13Z.
+
+### Also considered
+
+- Increase API rate limit quota. Not chosen: The root cause is our configuration using too small a page size, not the provider's limits. Fixing config is smaller and safer.
+
+### To catch it earlier
+
+Add a pre-commit check to ensure page_size does not drop below 50.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: passed
+- rollback restores every byte: passed
+- changed files are still valid: passed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. Commit 212963b reduced the API page size from 50 to 5.
@@ -45,6 +122,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D06 approve --by "your name"`
 
 ## Evidence
 

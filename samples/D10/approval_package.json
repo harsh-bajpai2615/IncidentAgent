@@ -1,6 +1,6 @@
 {
   "incident_id": "D10",
-  "created_at": "2026-12-23T03:46:33Z",
+  "created_at": "2026-12-25T17:33:24Z",
   "verdict": "false alarm",
   "signal": {
     "alert_id": "AL-122501",
@@ -14,6 +14,7 @@
     ],
     "message": "rows_fct is 43, allowed range 83.3 to 178.5"
   },
+  "alert": "rows_fct is 43, allowed range 83.3 to 178.5",
   "diagnosis": {
     "failure_class": "pipeline",
     "severity": "low",
@@ -94,6 +95,69 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "no_change",
+    "summary": "No code or setting change required; holiday logic correctly reduced volume for CCU1 on 2026-12-25.",
+    "why": "The system applied the expected 0.40 reduction factor for the Carrier network holiday, making the low count valid.",
+    "steps": [
+      {
+        "do": "Acknowledge alert AL-122501 as a false alarm caused by scheduled holiday logic.",
+        "undo": "None; no code was changed."
+      },
+      {
+        "do": "Close the incident ticket and notify stakeholders that data for CCU1 is suppressed per calendar rules.",
+        "undo": "None."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Stakeholders may think data collection stopped.",
+        "likelihood": "high",
+        "guard": "Communicate clearly that the drop is intentional due to the holiday factor in repo/reference/calendar.csv."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 50 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-25T01:00Z to 2026-12-25T02:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Prevents unnecessary investigation of a valid system behavior and avoids accidental reversion of holiday logic.",
+      "disturbs": "None; no deployment or configuration change occurs.",
+      "if_not_done": "Engineers might waste time debugging the pipeline or accidentally revert the holiday factor, causing data overcounting."
+    },
+    "change": null,
+    "checks": [],
+    "checks_dropped": [],
+    "rollback": {
+      "when": "",
+      "how": ""
+    },
+    "repair_data": "No repair needed; records are correct for the holiday period. Replay is not required.",
+    "prevent": "Add a comment in repo/sql/fct_deliveries.sql explaining that volume drops on dates in repo/reference/calendar.csv are expected.",
+    "alternative": {
+      "option": "Adjust the alert threshold to ignore holidays.",
+      "why_not": "This hides valid data quality issues and complicates monitoring; the holiday factor is a business rule, not a bug."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Record for parcel_id='P-100' at facility_id='CCU1' on 2026-12-25T01:30:00Z with weight_kg=2.5.",
+      "reason": "The change is to make no modification; the SQL query in repo/sql/fct_deliveries.sql correctly joins raw_scans with dim_facility and applies no filtering based on the calendar, so the holiday reduction factor (0.40) applied upstream or in the ingestion logic results in a valid low row count that matches the expected volume for the holiday, meaning the root_c_",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": null,
+      "rollback restores every byte": null,
+      "changed files are still valid": null,
+      "a check is red now and will show the fix": null,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -152,10 +216,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 5,
-    "prompt_tokens": 17439,
-    "output_tokens": 1815,
-    "seconds": 198.2,
+    "calls": 7,
+    "prompt_tokens": 21171,
+    "output_tokens": 2442,
+    "seconds": 407.0,
     "tool_calls": 3,
     "external_services": []
   }

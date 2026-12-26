@@ -1,0 +1,203 @@
+{
+  "incident_id": "C01",
+  "created_at": "2026-12-25T05:18:08Z",
+  "verdict": "incident",
+  "signal": {
+    "policy": "orders_enriched freshness",
+    "severity": "ERROR",
+    "summary": "orders_enriched_rows is 0 for the last hour, usual is about 5000",
+    "started_at": "2026-11-18T07:10:00Z"
+  },
+  "alert": "orders_enriched_rows is 0 for the last hour, usual is about 5000",
+  "diagnosis": {
+    "failure_class": "infrastructure_or_config",
+    "severity": "high",
+    "component": "infrastructure_or_config",
+    "path": [
+      "infra/main.tf",
+      "google_bigquery_reservation.batch.slot_capacity",
+      "task build_orders_enriched",
+      "metric orders_enriched_rows"
+    ],
+    "root_cause": "Commit a5c1262 changed the BigQuery reservation slot capacity from 200 to 20. This reduction caused the hourly build task to be cancelled due to pending units exceeding the available slots, resulting in zero rows written.",
+    "timeline": [
+      {
+        "at": "2026-11-17T22:00Z",
+        "event": "commit 3e1e463 by person-c9b4: Clarify the on-call page [docs/oncall.md]"
+      },
+      {
+        "at": "2026-11-18T06:25Z",
+        "event": "commit a5c1262 by person-c9b4: Trim batch capacity [infra/main.tf]"
+      },
+      {
+        "at": "2026-11-18T07:10Z",
+        "event": "orders_enriched_rows left its usual range: 0, was 4633 to 5375"
+      },
+      {
+        "at": "2026-11-18T07:10Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "Commit a5c1262 reduced BigQuery reservation slot capacity from 200 to 20 slots.",
+        "evidence": "E8",
+        "quote": "- slot_capacity = 200\n+ slot_capacity = 20",
+        "verified": true
+      },
+      {
+        "claim": "The query job was cancelled due to insufficient reservation slots after the capacity change.",
+        "evidence": "E4",
+        "quote": "ERROR task_id=build_orders_enriched Query job bqjob_r41 cancelled after 900 s: pending units 5400, reservation orders-batch has 20 slots",
+        "verified": true
+      }
+    ],
+    "ruled_out": [],
+    "missing": [],
+    "confidence": {
+      "score": 88,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 13,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 0
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record E8 is a git commit diff showing a change in Terraform code (`infra/main.tf`) where `slot_capacity` was changed from 200 to 20. This matches the definition of a 'code_or_sql_change' (a line of a diff). The timing aligns: the code/",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Change infra/main.tf line 4 slot_capacity from 20 to 200.",
+    "why": "Restoring 200 slots prevents query cancellation caused by insufficient reservation capacity.",
+    "steps": [
+      {
+        "do": "Edit infra/main.tf, set slot_capacity back to 200, then commit and deploy.",
+        "undo": "Revert the commit or manually change the file back to 20."
+      },
+      {
+        "do": "Wait for the next scheduled run of task_id=build_orders_enriched to complete successfully.",
+        "undo": "N/A"
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Higher slot usage may increase cost or hit other limits if traffic spikes.",
+        "likelihood": "low",
+        "guard": "Monitor billing and job queue depth during the next hour."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "orders_enriched_rows is 0 at the last reading, usual 4929.5 (4633 to 5375). 3 of 3 readings since the alert are outside that range.",
+        "Affected period so far: 2026-11-18T07:10Z to 2026-11-18T09:10Z.",
+        "Fed by the affected table: delivery_promise_model, finance_report."
+      ],
+      "benefit": "The build_orders_enriched task will complete, restoring data flow to delivery_promise_model and finance_report.",
+      "disturbs": "A brief window of higher resource consumption while the fix is applied.",
+      "if_not_done": "The hourly build task continues to fail, leaving orders_enriched empty for downstream consumers."
+    },
+    "change": {
+      "repository": "orders-platform",
+      "files": [
+        "infra/main.tf"
+      ],
+      "patch": "--- a/infra/main.tf\n+++ b/infra/main.tf\n@@ -1,7 +1,7 @@\n resource \"google_bigquery_reservation\" \"batch\" {\n   name          = \"orders-batch\"\n   location      = \"asia-south1\"\n-  slot_capacity = 20\n+  slot_capacity = 200\n }\n \n resource \"google_compute_router_nat\" \"egress\" {\n",
+      "rollback": "--- a/infra/main.tf\n+++ b/infra/main.tf\n@@ -1,7 +1,7 @@\n resource \"google_bigquery_reservation\" \"batch\" {\n   name          = \"orders-batch\"\n   location      = \"asia-south1\"\n-  slot_capacity = 200\n+  slot_capacity = 20\n }\n \n resource \"google_compute_router_nat\" \"egress\" {\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is orders_enriched_rows back between 4633 and 5375 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 4633.0,
+        "high": 5375.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [],
+    "rollback": {
+      "when": "If slot_capacity=200 causes new errors or exceeds budget limits.",
+      "how": "Revert the edit in infra/main.tf to set slot_capacity back to 20."
+    },
+    "repair_data": "Replay the affected period (2026-11-18T07:10Z to 09:10Z) by re-running the build task once capacity is restored.",
+    "prevent": "Add a pre-commit check or CI gate that rejects changes reducing slot_capacity below a threshold.",
+    "alternative": {
+      "option": "Increase BigQuery project quota instead of reservation slots.",
+      "why_not": "The root cause is the reservation limit itself; increasing the global quota does not fix the reserved capacity constraint."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Take the BigQuery reservation resource 'batch' from infra/main.tf. The root cause evidence (commit a5c1262) shows the value was changed from 200 to 20, causing cancellation when pending units exceeded 20 slots. The recommended change modifies line 4 of this same resource, setting slot_capacity back to 200.",
+      "reason": "The change directly reverses the specific configuration error (slot_capacity = 20) identified as the root cause, restoring the original capacity (200) required to prevent query cancellation.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
+  "evidence": [
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 3 times, observability/composer.ndjson: 2026-11-18T07:17:00Z ERROR task_id=build_orders_enriched Query job bqjob_r41 cancelled after 900 s: pending units 5400, reservation orders-batch has 20 slots\nSTOPPED since the signal, was 23 times, observability/composer.ndjson: INFO task_id=build_orders_enriched Query job finished, # rows written to mart.orders_enriched",
+      "instruction_like": false
+    },
+    {
+      "id": "E8",
+      "kind": "change",
+      "call": "show_commit(sha='a5c1262')",
+      "text": "commit a5c1262\nauthor person-c9b4\ndate 2026-11-18T06:25:00Z\nmessage Trim batch capacity\n\ndiff --git a/infra/main.tf b/infra/main.tf\nindex 25c810b..0bd36a8 100644\n--- a/infra/main.tf\n+++ b/infra/main.tf\n@@ -1,7 +1,7 @@\n resource \"google_bigquery_reservation\" \"batch\" {\n   name          = \"orders-batch\"\n   location      = \"asia-south1\"\n-  slot_capacity = 200\n+  slot_capacity = 20\n }\n \n resource \"google_compute_router_nat\" \"egress\" {",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "f8858210946b2e71e82689c3739159a0c00edd060b38ad7de2e3386dd0340752",
+    "sha256_after": "f8858210946b2e71e82689c3739159a0c00edd060b38ad7de2e3386dd0340752",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 6,
+    "prompt_tokens": 10392,
+    "output_tokens": 1884,
+    "seconds": 214.1,
+    "tool_calls": 0,
+    "external_services": []
+  }
+}

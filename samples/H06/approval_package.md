@@ -10,6 +10,75 @@
 **Severity:** high  
 **Confidence:** high (95 of 100)
 
+## Recommendation
+
+**Add rows_per_load_limit=5000 to resources.json and swap task order in schedule.json.**
+
+Restoring the limit allows loading 127 rows; swapping tasks ensures fct_deliveries updates before quota checks fail.
+
+**Action:** edit_files  
+**The agent suggests to:** send back
+
+### Steps for the engineer
+
+1. Edit repo/config/resources.json to add rows_per_load_limit: 5000 under ingest_scans.
+   Undo: Remove the added line.
+2. Edit repo/config/schedule.json to move build_fct_deliveries before ingest_scans in the order array.
+   Undo: Swap the tasks back to original order.
+3. Commit changes and deploy config.
+   Undo: Revert commit.
+4. Trigger manual replay for run_2026-12-08_13Z.
+   Undo: Skip replay if data is consistent.
+
+### Impact
+
+- Measured: rows_fct is 0 at the last reading, usual 119.5 (109 to 129). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Data flows correctly again, restoring fct_deliveries row count to expected range.
+- While it is made: Brief pause during config deployment and manual replay execution.
+- If nobody acts: fct_deliveries remains at 0 rows, breaking ops_dashboard and eta_model until quota is restored manually.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Reordering tasks might delay ingestion if build_fct_deliveries fails. | low | Monitor scheduler.log for task=build_fct_deliveries state=failed. |
+
+### How to see that it worked
+
+- Is rows_fct back between 109 and 129 for three readings in a row? Now 0, which fails, as it should before the fix.
+
+### Rollback
+
+- When: If scheduler.log shows quotaExceeded errors again after deployment.
+- How: Revert the edits to repo/config/resources.json and repo/config/schedule.json.
+
+### Records of the affected period
+
+Replay run_2026-12-08_13Z by re-running ingest_scans with new config; no duplicate load occurs due to run_id check in SQL.
+
+### Also considered
+
+- Increase memory_mb for ingest_scans instead of rows_per_load_limit. Not chosen: Memory does not control row count limits; only quota settings do.
+
+### To catch it earlier
+
+Add a pre-deployment check that quota for parcel_lake.rows_per_load is >= 500 before deploying config changes.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: **failed**
+- rollback restores every byte: not needed
+- changed files are still valid: not needed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: **failed**
+
+### Open problems
+
+- the old text of the edit in config/resources.json occurs 0 times, it has to occur once and change. The closest lines there are ['"ingest_scans": {', '"memory_mb": 256', '"memory_mb": 512']
+
 ## From cause to alert
 
 1. The quota for parcel_lake.rows_per_load was reduced from 5000 to 40.
@@ -41,6 +110,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/H06 approve --by "your name"`
 
 ## Evidence
 

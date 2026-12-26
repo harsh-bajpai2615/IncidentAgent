@@ -1,6 +1,6 @@
 {
   "incident_id": "H01",
-  "created_at": "2026-12-23T04:25:08Z",
+  "created_at": "2026-12-25T17:41:27Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "rows_fct is 0, allowed range 83.3 to 178.5"
   },
+  "alert": "rows_fct is 0, allowed range 83.3 to 178.5",
   "diagnosis": {
     "failure_class": "auth_or_connectivity",
     "severity": "high",
@@ -88,6 +89,87 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "renew_credential",
+    "summary": "Issue a new authentication token for the ingest_scans task and store it where the code reads it.",
+    "why": "The root cause is an expired token causing a 401 error. A new token restores API access, allowing data ingestion to resume.",
+    "steps": [
+      {
+        "do": "Generate a fresh bearer token for the external API and update the configuration or environment variable used by ingest_scans.",
+        "undo": "Revoke the new token if it is compromised; restore the old token only if the expiration was temporary."
+      },
+      {
+        "do": "Trigger a manual run of the ingest_scans task to fetch data from 2026-12-08T13:00Z onwards.",
+        "undo": "Cancel the manual run if the new token fails validation immediately."
+      },
+      {
+        "do": "Verify that rows_fct returns a value greater than 0 for the current hour in the metrics table.",
+        "undo": "If rows_fct remains 0, investigate network connectivity or API rate limits before retrying."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "The new token might have a shorter expiration time than the previous one.",
+        "likelihood": "low",
+        "guard": "Monitor logs/ingest_scans.log for any new 401 errors within the next hour."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 0 at the last reading, usual 118 (104 to 130). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Data ingestion resumes, restoring data flow to fct_deliveries, eta_model, and ops_dashboard.",
+      "disturbs": "A brief pause while the new token is issued and the task is re-triggered.",
+      "if_not_done": "The ingest_scans task will continue to fail with a 401 error, leaving fct_deliveries empty."
+    },
+    "change": null,
+    "checks": [
+      {
+        "question": "Is rows_fct back between 104 and 130 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 104.0,
+        "high": 130.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Is data being ingested?",
+        "problem": "it returns 0 now, inside 0 to 100, so it would pass without any fix"
+      }
+    ],
+    "rollback": {
+      "when": "The new token is rejected by the API with a 401 error.",
+      "how": "Revert to the previous token if it was stored in a version-controlled config file, or contact the security team for a fresh rotation."
+    },
+    "repair_data": "Replay the ingestion task for the affected period (2026-12-08T13:00Z onwards) using the new token. No data rebuild is needed as raw_scans will be populated correctly on retry.",
+    "prevent": "Configure the ingest_scans task to automatically refresh the authentication token before expiration.",
+    "alternative": {
+      "option": "Wait for the token to auto-renew if supported by the provider.",
+      "why_not": "The evidence shows the task has already failed and stopped; waiting will result in further data loss until the next scheduled run."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "The log line 'GET /v2/events 401 token_expired' shows the task failed due to an expired credential. The recommendation is to generate a new bearer token and update the configuration or environment variable used by ingest_scans.",
+      "reason": "Renewing the authentication token directly addresses the root cause of the 401 error, restoring API access for data ingestion.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": null,
+      "rollback restores every byte": null,
+      "changed files are still valid": null,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E3",
@@ -125,10 +207,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 5,
-    "prompt_tokens": 21955,
-    "output_tokens": 1736,
-    "seconds": 395.3,
+    "calls": 7,
+    "prompt_tokens": 26876,
+    "output_tokens": 2593,
+    "seconds": 283.6,
     "tool_calls": 1,
     "external_services": []
   }

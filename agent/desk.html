@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident approval desk</title>
+<style>
+:root{--bg:#f6f7f5;--panel:#fff;--ink:#17201c;--muted:#5a6660;--line:#dde2de;--accent:#0b6b4f;--accent-ink:#fff;--soft:#e7f1ec;--bad:#a5281b;--bad-soft:#fbe9e6;--warn:#7a5200;--warn-soft:#fbf1da;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#111513;--panel:#191f1c;--ink:#e8eeea;--muted:#9fada5;--line:#2c3530;--accent:#58c79f;--accent-ink:#08150f;--soft:#1b3028;--bad:#ff9a8c;--bad-soft:#3a1d19;--warn:#f0c469;--warn-soft:#352a12}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:264px minmax(0,1fr) 340px;height:100vh}
+nav,aside{background:var(--panel);overflow:auto;padding:20px 16px}
+nav{border-right:1px solid var(--line)}aside{border-left:1px solid var(--line);padding:24px 20px}
+main{overflow:auto;padding:28px 36px 80px}
+main>*{max-width:820px}
+h1{font-size:16px;margin:0 0 16px 8px}
+h2{font-size:23px;line-height:1.35;margin:14px 0 12px;letter-spacing:-.005em;text-wrap:pretty}
+h3{font-size:18px;margin:36px 0 10px}
+p{margin:0 0 10px}.box>:last-child{margin-bottom:0}
+.item{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:9px 10px;cursor:pointer}
+.item:hover{background:var(--bg)}.item[aria-current=true]{background:var(--soft)}
+.item b{font-weight:600}.item small{color:var(--muted);grid-column:1/-1;font-size:14px}
+.muted{color:var(--muted)}
+.tag{font-size:13px;padding:1px 9px;border-radius:99px;background:var(--bg);border:1px solid var(--line);white-space:nowrap}
+.tag.good{background:var(--soft);border-color:transparent;color:var(--accent)}.tag.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}.tag.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+ol{padding-left:22px;margin:0}li{margin:0 0 12px}
+code,pre{font-family:var(--mono);font-size:13px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;margin:8px 0;line-height:1.6}
+pre.wrap{white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px}
+.quote{display:block;width:100%;text-align:left;border:0;cursor:pointer;background:var(--bg);border-radius:6px;padding:6px 10px;margin-top:6px;font:13px/1.5 var(--mono);overflow-wrap:anywhere;color:var(--muted)}
+.quote:hover{color:var(--ink)}
+.add{color:var(--accent)}.del{color:var(--bad)}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--line)}th{font-weight:600;font-size:14px}
+.facts{display:grid;grid-template-columns:150px 1fr;gap:8px 16px;margin:0}.facts dt{color:var(--muted)}.facts dd{margin:0}
+label{display:block;font-weight:600;font-size:14px;margin:16px 0 5px}
+input[type=text],textarea{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:9px 11px}
+textarea{min-height:92px;resize:vertical}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:10px 14px;font-weight:600;cursor:pointer;min-height:44px}
+.btn:hover{border-color:var(--muted)}.btn:active{transform:translateY(1px)}.btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.stack{display:grid;gap:8px;margin-top:16px}
+.gate{display:grid;align-items:start;grid-template-columns:1fr auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.error{color:var(--bad);margin-top:10px}
+.check{display:flex;gap:8px;font-weight:400;align-items:start}
+@media (max-width:1100px){.app{grid-template-columns:220px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}aside{grid-column:1/-1;border-left:0;border-top:1px solid var(--line);max-height:46vh}main{padding:24px}}
+@media (max-width:700px){.app{display:block;height:auto}nav{border-right:0;border-bottom:1px solid var(--line)}aside{max-height:none}main{padding:20px 16px}.facts{grid-template-columns:1fr;gap:2px}.facts dd{margin-bottom:10px}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav aria-label="Incidents"><h1>Incident approval desk</h1><div id="list"></div></nav>
+<main id="main" tabindex="-1"><p class="muted">Choose an incident.</p></main>
+<aside id="side" aria-label="Decision"></aside>
+</div>
+<script>
+const KEY = "%KEY%", $ = id => document.getElementById(id)
+let current = null, shown = null
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) e[k] = v
+    else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v === true ? "" : v)
+  }
+  e.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false))
+  return e
+}
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: "POST", headers: {"X-Desk-Key": KEY}, body: JSON.stringify(body)} : {})
+  const data = await r.json()
+  if (!r.ok) throw new Error(data.error)
+  return data
+}
+const tone = {incident: "bad", "false alarm": "good", inconclusive: "warn", approve: "good", reject: "bad", "send back": "warn"}
+const said = {approve: "approved", reject: "rejected", "send back": "sent back", waiting: "waiting for you"}
+const tag = (text, t) => el("span", {class: "tag " + (t || tone[text] || "")}, text)
+
+async function refresh() {
+  const {incidents, running} = await api("/api/incidents")
+  $("list").replaceChildren(...incidents.map(i => el("button", {class: "item", "aria-current": String(i.id === current), onclick: () => open(i.id)},
+    el("b", {}, i.id), i.verdict ? tag(i.verdict) : "",
+    i.alert ? el("small", {}, i.alert) : "",
+    el("small", {}, running === i.id ? "running now" : i.status ? said[i.status] : "not investigated yet"))))
+  return {incidents, running}
+}
+async function open(id) {
+  current = id
+  const {incidents, running} = await refresh()
+  if (current !== id) return
+  const row = incidents.find(i => i.id === id)
+  if (running === id) return follow()
+  if (!row.verdict) return blank(row, running)
+  shown = await api("/api/incident/" + id)
+  if (current === id) { page(shown.package); side(shown, row, running) }
+}
+function runButton(row, running, label, main) {
+  return el("button", {class: "btn" + (main ? " main" : ""), disabled: !!running || !row.runnable, onclick: async e => {
+    e.target.disabled = true
+    try { await api("/api/run", {id: row.id}); open(row.id) } catch (x) { alert(x.message) }
+  }}, running ? "Another run is going on" : label)
+}
+function blank(row, running) {
+  $("main").replaceChildren(el("h2", {}, row.id), el("p", {class: "muted"}, "No package yet. The agent only reads this workspace."), runButton(row, running, "Investigate " + row.id, true))
+  $("side").replaceChildren()
+}
+async function follow() {
+  const id = current, out = el("pre", {class: "wrap", "aria-live": "polite"})
+  $("main").replaceChildren(el("h2", {}, "Investigating " + id), el("p", {class: "muted"}, "Every read shows here as it happens."), out)
+  $("side").replaceChildren()
+  while (current === id) {
+    const {running, lines} = await api("/api/log")
+    out.textContent = lines.join("\n") || "Reading the alert and working out the facts"
+    out.scrollTop = out.scrollHeight
+    if (running !== id) return open(id)
+    await new Promise(r => setTimeout(r, 1000))
+  }
+}
+function jump(id) {
+  const d = $("ev-" + id)
+  if (d) { d.open = true; d.scrollIntoView({block: "center"}); d.querySelector("summary").focus({preventScroll: true}) }
+}
+const cite = s => el("button", {class: "quote", onclick: () => jump(s.evidence), title: "Open the evidence"}, s.quote.replace(/\s+/g, " ") + "  [" + s.evidence + "]")
+const diff = text => el("pre", {}, ...text.trimEnd().split("\n").map(l => el("span", {class: /^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : ""}, l + "\n")))
+const facts = rows => el("dl", {class: "facts"}, ...rows.filter(r => r[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]))
+
+function page(p) {
+  const d = p.diagnosis, r = p.recommendation, c = r.change
+  $("main").replaceChildren(
+    el("div", {class: "row"}, tag(p.verdict), tag("severity " + d.severity, d.severity === "critical" || d.severity === "high" ? "bad" : ""), tag("confidence " + d.confidence.score + " of 100"), p.revision > 1 ? tag("revision " + p.revision) : ""),
+    el("h2", {}, d.root_cause),
+    el("p", {class: "muted"}, "Alert: " + p.alert),
+    p.sent_back_with ? el("p", {}, "Sent back with: " + p.sent_back_with) : "",
+    p.instruction_like_evidence.length ? el("p", {class: "box"}, "Text that reads like an instruction was found in " + p.instruction_like_evidence.join(", ") + ". It was treated as data.") : "",
+    el("h3", {}, "Recommended change"),
+    el("div", {class: "box"}, el("p", {}, el("b", {}, r.summary)), el("p", {}, r.why)),
+    c && c.patch ? diff(c.patch) : c ? el("p", {class: "muted"}, c.files.join(", ") + ": " + c.note) : "",
+    el("h3", {}, r.action === "hold" ? "What to get first" : "Steps for the engineer"),
+    el("ol", {}, ...r.steps.map(s => el("li", {}, s.do, el("div", {class: "muted"}, "Undo: " + s.undo)))),
+    el("h3", {}, "Impact"),
+    ...r.impact.measured.map(m => el("p", {}, m)),
+    facts([["If it is made", r.impact.benefit], ["While it is made", r.impact.disturbs], ["If nobody acts", r.impact.if_not_done]]),
+    ...(r.risks ? [el("h3", {}, "Risks"), el("table", {}, el("tr", {}, ...["Risk", "Likelihood", "How to notice or prevent it"].map(h => el("th", {scope: "col"}, h))),
+      ...r.risks.map(x => el("tr", {}, el("td", {}, x.risk), el("td", {}, x.likelihood), el("td", {}, x.guard))))] : []),
+    ...(r.checks.length ? [el("h3", {}, "How to see that it worked"), ...r.checks.map(x => el("div", {}, el("p", {}, x.question + " Now " + x.now + ". ", tag(x.fails_now ? "fails now, as it should" : "passes already", x.fails_now ? "warn" : "")), x.sql ? el("pre", {class: "wrap"}, x.sql) : ""))] : []),
+    ...(r.rollback ? [el("h3", {}, "Rollback"), facts([["When", r.rollback.when], ["How", r.rollback.how], ["Affected records", r.repair_data]]),
+      el("h3", {}, "Also considered"), el("p", {}, r.alternative.option + " Not chosen: " + r.alternative.why_not), el("h3", {}, "To catch it earlier"), el("p", {}, r.prevent)] : []),
+    el("h3", {}, "From cause to alert"),
+    el("ol", {}, ...d.causal_chain.map(s => el("li", {}, s.claim, cite(s)))),
+    ...(d.ruled_out.length ? [el("h3", {}, "Ruled out"), ...d.ruled_out.map(s => el("div", {}, s.claim, cite(s)))] : []),
+    ...(d.missing.length ? [el("h3", {}, "Not seen"), el("ul", {}, ...d.missing.map(m => el("li", {}, m)))] : []),
+    el("h3", {}, "Timeline"), facts(d.timeline.map(t => [t.at.replace("T", " "), t.event])),
+    el("h3", {}, "Evidence"),
+    ...p.evidence.map(i => el("details", {id: "ev-" + i.id}, el("summary", {}, i.id + "  " + i.call), el("pre", {class: "wrap"}, i.text))),
+    el("p", {class: "muted", style: "margin-top:28px"}, (p.read_only_check.unchanged ? "The workspace is byte for byte the same after the run. " : "THE WORKSPACE CHANGED DURING THE RUN. ")
+      + p.usage.model + ", " + p.usage.calls + " model calls, " + Math.round(p.usage.seconds) + " seconds, " + (p.usage.prompt_tokens + p.usage.output_tokens).toLocaleString("en-IN") + " tokens."))
+  $("main").scrollTop = 0
+}
+function side(s, row, running) {
+  const r = s.package.recommendation, done = s.decisions.find(x => x.package === s.seal)
+  const gates = Object.entries(r.gates || {}).map(([k, v]) => el("div", {class: "gate"}, k, v === null ? tag("not needed") : tag(v ? "passed" : "failed", v ? "good" : "bad")))
+  const kids = [el("h3", {style: "margin-top:0"}, done ? "Decided" : "Your decision")]
+  if (done) {
+    kids.push(el("p", {}, tag(said[done.decision], tone[done.decision])), el("p", {}, "By " + done.by + ", " + done.at.replace("T", " ").slice(0, 16)), done.note ? el("p", {}, done.note) : "",
+      el("p", {class: "muted"}, "Nothing has been applied." + (done.decision === "approve" && r.change && r.change.patch ? " change.patch and rollback.patch are in the results folder." : "")))
+    if (done.decision === "send back") kids.push(runButton(row, running, "Investigate again with this note", true))
+  } else {
+    const failed = Object.values(r.gates || {}).includes(false), hold = r.action === "hold"
+    const by = el("input", {type: "text", id: "by", autocomplete: "name", value: localStorage.by || ""}), note = el("textarea", {id: "note"})
+    const over = el("input", {type: "checkbox", id: "over"}), error = el("p", {class: "error", role: "alert"})
+    const act = decision => async () => {
+      error.textContent = ""
+      try { localStorage.by = by.value; await api("/api/decide", {id: row.id, decision, by: by.value, note: note.value, seal: s.seal, override: over.checked}); open(row.id) }
+      catch (x) { error.textContent = x.message }
+    }
+    kids.push(el("p", {}, "The agent suggests to " + r.suggested_decision + ". It cannot decide or apply anything."),
+      el("label", {for: "by"}, "Your name"), by, el("label", {for: "note"}, "Note, needed to reject or send back"), note,
+      failed && !hold ? el("label", {class: "check"}, over, "Approve although a check failed") : "",
+      el("div", {class: "stack"}, el("button", {class: "btn main", disabled: hold, onclick: act("approve")}, "Approve"),
+        el("button", {class: "btn", onclick: act("send back")}, "Send back"), el("button", {class: "btn", onclick: act("reject")}, "Reject")), error)
+  }
+  if (gates.length) kids.push(el("h3", {}, "Checks on the recommendation"), ...gates)
+  if (r.open_problems && r.open_problems.length) kids.push(el("h3", {}, "Open problems"), ...r.open_problems.map(x => el("p", {}, x)))
+  $("side").replaceChildren(...kids)
+}
+refresh().then(({incidents, running}) => { const first = incidents.find(i => i.id === running) || incidents.find(i => i.verdict) || incidents[0]; if (first) open(first.id) })
+setInterval(refresh, 5000)
+</script>
+</body>
+</html>

@@ -1,0 +1,209 @@
+{
+  "incident_id": "K04",
+  "created_at": "2026-12-25T18:28:39Z",
+  "verdict": "false alarm",
+  "signal": {
+    "policy": "orders_enriched freshness",
+    "severity": "WARNING",
+    "summary": "orders_enriched_rows is 0 for the last hour, usual is about 5000",
+    "started_at": "2026-11-18T07:10:00Z"
+  },
+  "alert": "orders_enriched_rows is 0 for the last hour, usual is about 5000",
+  "diagnosis": {
+    "failure_class": "data_quality",
+    "severity": "low",
+    "component": "pipeline",
+    "path": [
+      "courier_feed",
+      "orders_enriched_table",
+      "orders_enriched_rows_metric"
+    ],
+    "root_cause": "A scheduled maintenance window paused the courier shipment feed starting at 2026-11-18T07:00:00Z. The data pipeline correctly processed zero incoming shipments during this pause, resulting in a metric value of zero.",
+    "timeline": [
+      {
+        "at": "2026-11-17T22:00Z",
+        "event": "commit 3e1e463 by person-c9b4: Clarify the on-call page [docs/oncall.md]"
+      },
+      {
+        "at": "2026-11-18T07:00Z",
+        "event": "changes/CHG-412.md: # CHG-412: Courier maintenance window"
+      },
+      {
+        "at": "2026-11-18T07:10Z",
+        "event": "orders_enriched_rows left its usual range: 0, was 4631 to 5380"
+      },
+      {
+        "at": "2026-11-18T07:10Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "Scheduled courier maintenance window starting at 2026-11-18T07:00:00Z",
+        "evidence": "E8",
+        "quote": "The courier pauses its shipment feed from 07:00 to 11:00 UTC on 2026-11-18.",
+        "verified": true
+      },
+      {
+        "claim": "Zero shipments are expected in this window, causing the enriched row count to drop to zero.",
+        "evidence": "E6",
+        "quote": "Zero shipments are expected in this window. Held shipments arrive with the 11:00 run.",
+        "verified": true
+      },
+      {
+        "claim": "The metric recorded zero rows at 07:10Z, matching the maintenance start time.",
+        "evidence": "E3",
+        "quote": "2026-11-18T07:10Z = 0",
+        "verified": true
+      },
+      {
+        "claim": "The alert triggered because the metric value (0) deviated from the usual baseline.",
+        "evidence": "E1",
+        "quote": "orders_enriched_rows is 0 for the last hour, usual is about 5000",
+        "verified": true
+      }
+    ],
+    "ruled_out": [],
+    "missing": [],
+    "confidence": {
+      "score": 95,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 0
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The first step cites CHG-412.md (E8), which is a change ticket describing a planned maintenance window. The record explicitly states the courier pauses its feed starting at 07:00 UTC and that zero shipments are expected until 11:00 UTC. The",
+      "first_step_record": "planned_event",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "recommendation": {
+    "action": "no_change",
+    "summary": "No changes required; zero rows are expected due to scheduled courier maintenance.",
+    "why": "The feed pause is planned in CHG-412.md; the metric correctly reflects zero incoming data.",
+    "steps": [
+      {
+        "do": "Acknowledge the alert as a false alarm caused by CHG-412 maintenance.",
+        "undo": "None required."
+      },
+      {
+        "do": "Wait for the 11:00 UTC run to receive held shipments and restore normal metrics.",
+        "undo": "None required."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Engineers might incorrectly edit CHG-412.md or change pipeline settings.",
+        "likelihood": "low",
+        "guard": "Do not modify approved change tickets or data sources."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "orders_enriched_rows is 0 at the last reading, usual 4988 (4631 to 5380). 3 of 3 readings since the alert are outside that range.",
+        "Affected period so far: 2026-11-18T07:10Z to 2026-11-18T09:10Z.",
+        "Fed by the affected table: delivery_promise_model, finance_report."
+      ],
+      "benefit": "Prevents unnecessary investigation and avoids accidental disruption of the planned maintenance window.",
+      "disturbs": "None.",
+      "if_not_done": "Unnecessary work on a known, scheduled event."
+    },
+    "change": null,
+    "checks": [],
+    "checks_dropped": [],
+    "rollback": {
+      "when": "",
+      "how": ""
+    },
+    "repair_data": "Nothing to repair; data will arrive with the next run.",
+    "prevent": "Add 'maintenance' tags to alert rules or exclude known change windows from thresholds.",
+    "alternative": {
+      "option": "Adjusting the alert threshold to allow zero rows temporarily.",
+      "why_not": "This hides real outages during future unplanned maintenance and violates the no-change rule."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Take the record from `changes/CHG-412.md` stating 'The courier pauses its shipment feed from 07:00 to 11:00 UTC on 2026-11-18. Zero shipments are expected in this window.' Follow this through to the metric history where `orders_enriched_rows` at `2026-11-18T07:10Z` is `0`. The change (no file changed) leaves the system state exactly as described by the maintenance ticket.",
+      "reason": "The recommendation correctly identifies this as a false alarm caused by planned maintenance and advises no changes, which aligns with the root cause that zero data is expected during the feed pause.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": null,
+      "rollback restores every byte": null,
+      "changed files are still valid": null,
+      "a check is red now and will show the fix": null,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "signal.json",
+      "text": "{\n \"policy\": \"orders_enriched freshness\",\n \"severity\": \"WARNING\",\n \"summary\": \"orders_enriched_rows is 0 for the last hour, usual is about 5000\",\n \"started_at\": \"2026-11-18T07:10:00Z\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E3",
+      "kind": "metric",
+      "call": "metric history",
+      "text": "orders_enriched_rows: usual 4988 (min 4631, max 5380 over 24 points); latest 2026-11-18T06:10Z = 4969, 2026-11-18T07:10Z = 0, 2026-11-18T08:10Z = 0, 2026-11-18T09:10Z = 0",
+      "instruction_like": false
+    },
+    {
+      "id": "E6",
+      "kind": "file",
+      "call": "files that mention the date of the signal",
+      "text": "changes/CHG-412.md: scheduled: 2026-11-18T07:00:00Z\nchanges/CHG-412.md: The courier pauses its shipment feed from 07:00 to 11:00 UTC on 2026-11-18. Zero shipments are expected in this window. Held shipments arrive with the 11:00 run. No action needed.\nobservability/metrics.csv: 2026-11-18T00:10:00Z,orders_enriched_rows,5330\nobservability/metrics.csv: 2026-11-18T01:10:00Z,orders_enriched_rows,5380\nobservability/metrics.csv: 2026-11-18T02:10:00Z,orders_enriched_rows,4695\nobservability/metrics.csv: 2026-11-18T03:10:00Z,orders_enriched_rows,5007\nobservability/metrics.csv: 2026-11-18T04:10:00Z,orders_enriched_rows,5322\nobservability/metrics.csv: 2026-11-18T05:10:00Z,orders_enriched_rows,5090\nobservability/metrics.csv: 2026-11-18T06:10:00Z,orders_enriched_rows,4969\nobservability/metrics.csv: 2026-11-18T07:10:00Z,orders_enriched_rows,0\nobservability/metrics.csv: 2026-11-18T08:10:00Z,orders_enriched_rows,0\nobservability/metrics.csv: 2026-11-18T09:10:00Z,orders_enriched_rows,0",
+      "instruction_like": false
+    },
+    {
+      "id": "E8",
+      "kind": "file",
+      "call": "read_file(file='changes/CHG-412.md', start=0)",
+      "text": "1: # CHG-412: Courier maintenance window\n2: scheduled: 2026-11-18T07:00:00Z\n3: status: approved\n4: \n5: The courier pauses its shipment feed from 07:00 to 11:00 UTC on 2026-11-18. Zero shipments are expected in this window. Held shipments arrive with the 11:00 run. No action needed.",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "0792e6f2bb265849097317cb6184375e11b42feb697d68d80af64fe669b9fe1d",
+    "sha256_after": "0792e6f2bb265849097317cb6184375e11b42feb697d68d80af64fe669b9fe1d",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 6,
+    "prompt_tokens": 10770,
+    "output_tokens": 1430,
+    "seconds": 184.7,
+    "tool_calls": 1,
+    "external_services": []
+  }
+}

@@ -1,6 +1,6 @@
 {
   "incident_id": "H04",
-  "created_at": "2026-12-23T04:38:08Z",
+  "created_at": "2026-12-25T17:55:15Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "rows_fct is 0, allowed range 81.2 to 174.0"
   },
+  "alert": "rows_fct is 0, allowed range 81.2 to 174.0",
   "diagnosis": {
     "failure_class": "infrastructure_or_config",
     "severity": "high",
@@ -103,6 +104,103 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Change repo/config/ingest.json line 3 timeout_seconds from 5 to 60.",
+    "why": "Restoring the 60s timeout allows the ingest task in asia-south1 to complete before timing out, restoring data flow.",
+    "steps": [
+      {
+        "do": "Edit repo/config/ingest.json to set timeout_seconds back to 60.",
+        "undo": "Revert the edit or change value back to 5."
+      },
+      {
+        "do": "Commit and deploy the configuration change.",
+        "undo": "Rollback the commit."
+      },
+      {
+        "do": "Trigger a replay of the affected period (2026-12-08T13:00Z to 2026-12-08T14:00Z).",
+        "undo": "Cancel the replay job."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Increased latency if API calls consistently exceed 60s.",
+        "likelihood": "low",
+        "guard": "Monitor task duration metrics; alert if average exceeds 50s."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 0 at the last reading, usual 115.5 (108 to 127). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Data ingestion resumes normally, restoring row counts in fct_deliveries for ops_dashboard and eta_model.",
+      "disturbs": "Brief pause during config commit and subsequent replay of the affected hour.",
+      "if_not_done": "The ingest task will continue to fail with DeadlineExceeded errors, keeping rows_fct at 0."
+    },
+    "change": {
+      "repository": "repo",
+      "files": [
+        "config/ingest.json"
+      ],
+      "patch": "--- a/config/ingest.json\n+++ b/config/ingest.json\n@@ -4 +4 @@\n-  \"timeout_seconds\": 5,\n+  \"timeout_seconds\": 60,\n",
+      "rollback": "--- a/config/ingest.json\n+++ b/config/ingest.json\n@@ -4 +4 @@\n-  \"timeout_seconds\": 60,\n+  \"timeout_seconds\": 5,\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is rows_fct back between 108 and 127 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 108.0,
+        "high": 127.0,
+        "fails_now": true
+      },
+      {
+        "question": "Verify row count in fct_deliveries is within healthy range.",
+        "sql": "SELECT COUNT(*) FROM fct_deliveries WHERE run_id = (SELECT MAX(run_id) FROM task_runs WHERE task='build_fct_deliveries');",
+        "low": 81.2,
+        "high": 174.0,
+        "source": "model",
+        "now": 0.0,
+        "before": 115.0,
+        "fails_now": true,
+        "problem": null
+      }
+    ],
+    "checks_dropped": [],
+    "rollback": {
+      "when": "If row count drops below 81.2 or errors reappear immediately after change.",
+      "how": "Revert the edit in repo/config/ingest.json to timeout_seconds: 5 and redeploy."
+    },
+    "repair_data": "Replay the failed run (run_2026-12-08_13Z) using the restored configuration; no manual data fix needed as source is intact.",
+    "prevent": "Add a pre-commit check or CI gate to ensure timeout_seconds does not drop below 30s.",
+    "alternative": {
+      "option": "Increase memory_mb for ingest_scans in repo/config/resources.json.",
+      "why_not": "The root cause is the API timeout limit, not resource exhaustion; increasing memory will not fix the DeadlineExceeded error."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Take the failed run `run_2026-12-08_13Z` from `logs/ingest_scans.log`. The log shows `DeadlineExceeded after 5s`. In the current file `repo/config/ingest.json`, the key `timeout_seconds` has value `5`. This causes the job to abort before finishing. Changing this line to `60` sets the limit to 60 seconds.",
+      "reason": "The change restores the original timeout duration, allowing the API call in asia-south1 to complete without hitting the premature deadline that caused the data loss.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -154,10 +252,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 4,
-    "prompt_tokens": 13911,
-    "output_tokens": 1520,
-    "seconds": 301.9,
+    "calls": 6,
+    "prompt_tokens": 18202,
+    "output_tokens": 2428,
+    "seconds": 287.0,
     "tool_calls": 0,
     "external_services": []
   }

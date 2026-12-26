@@ -1,6 +1,6 @@
 {
   "incident_id": "D09",
-  "created_at": "2026-12-23T04:10:35Z",
+  "created_at": "2026-12-25T17:26:36Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "rows_fct is 0, allowed range 83.3 to 178.5"
   },
+  "alert": "rows_fct is 0, allowed range 83.3 to 178.5",
   "diagnosis": {
     "failure_class": "pipeline",
     "severity": "medium",
@@ -105,6 +106,80 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Change config/schedule.json order to run ingest_scans before build_fct_deliveries.",
+    "why": "This ensures raw data is populated in raw_scans before fct_deliveries builds, fixing the zero-row alert.",
+    "steps": [
+      {
+        "do": "Apply the edit to config/schedule.json and commit it.",
+        "undo": "Revert the commit or restore the previous schedule.json version."
+      },
+      {
+        "do": "Trigger a replay for run_2026-12-08_13Z to rebuild fct_deliveries with correct data.",
+        "undo": "Cancel the replay if it fails or produces incorrect results."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Replay might take longer than expected due to dependency re-evaluation.",
+        "likelihood": "low",
+        "guard": "Monitor task_runs table for state changes during replay."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 0 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Data pipeline resumes correct flow; dashboards and models receive accurate delivery metrics.",
+      "disturbs": "Brief pause in scheduled runs while the new order is applied and replayed.",
+      "if_not_done": "Alerts will continue firing every hour until the schedule order is corrected."
+    },
+    "change": null,
+    "checks": [
+      {
+        "question": "Is rows_fct back between 105 and 132 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 105.0,
+        "high": 132.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Verify fct_deliveries has rows for run_2026-12-08_13Z after replay.",
+        "problem": "it returns 0 now, inside 0 to 178, so it would pass without any fix"
+      }
+    ],
+    "rollback": {
+      "when": "If row count drops or data becomes inconsistent after replay.",
+      "how": "Revert the config/schedule.json edit and re-trigger a fresh run with old order."
+    },
+    "repair_data": "Replay the affected run_2026-12-08_13Z to regenerate fct_deliveries rows using corrected ingestion data.",
+    "prevent": "Add a validation check in config/schedule.json or CI pipeline to ensure ingest_scans always precedes build_fct_deliveries.",
+    "alternative": {
+      "option": "Increase memory for build_fct_deliveries to allow it to run while ingestion is pending.",
+      "why_not": "This does not fix the logical dependency; data would still be missing or partial."
+    },
+    "open_problems": [
+      "the old text of the edit in config/schedule.json occurs 0 times, it has to occur once and change. The closest lines there are ['\"build_fct_deliveries\",', '\"ingest_scans\"']"
+    ],
+    "review": null,
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": false,
+      "rollback restores every byte": null,
+      "changed files are still valid": null,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": false
+    },
+    "suggested_decision": "send back"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -149,10 +224,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 6,
-    "prompt_tokens": 24608,
-    "output_tokens": 1621,
-    "seconds": 273.7,
+    "calls": 8,
+    "prompt_tokens": 29221,
+    "output_tokens": 3015,
+    "seconds": 556.5,
     "tool_calls": 4,
     "external_services": []
   }

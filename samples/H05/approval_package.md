@@ -2,13 +2,37 @@
 
 **Signal:** rows_fct is 0, allowed range 84.0 to 180.0
 
-**Root cause:** The ingest_scans and build_fct_deliveries tasks completed successfully but produced zero output rows in run_2026-12-08_14Z.
+**Root cause:** The ingest_scans and build_fct_deliveries tasks completed successfully but output 0 rows in run_2026-12-08_14Z.
 
 **Where:** pipeline  
-**Path:** task_runs > ingest_scans > build_fct_deliveries > fct_deliveries > rows_fct  
+**Path:** ingest_scans > build_fct_deliveries > fct_deliveries > rows_fct  
 **Class:** pipeline  
 **Severity:** high  
 **Confidence:** low (40 of 100)
+
+## Recommendation
+
+**No change is recommended, because the cause has not been shown.**
+
+A change made on a guess can add a second fault and hides the traces of the first.
+
+**Action:** hold  
+**The agent suggests to:** send back
+
+### Steps for the engineer
+
+1. Get this record: a record of the cause itself: the evidence read so far shows the symptom only
+   Undo: nothing to undo, this only reads
+
+### Impact
+
+- Measured: rows_fct is 0 at the last reading, usual 120 (112 to 132). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+
+### How to see that it worked
+
+- Is rows_fct back between 112 and 132 for three readings in a row? Now 0, which fails, as it should before the fix.
 
 ## From cause to alert
 
@@ -16,7 +40,7 @@
    `run_2026-12-08_14Z | ingest_scans | 2026-12-08T14:00:00Z | 16.5 | success | 0` [E9]
 2. The build_fct_deliveries task produced 0 rows in run_2026-12-08_14Z.
    `run_2026-12-08_14Z | build_fct_deliveries | 2026-12-08T14:04:00Z | 38.2 | success | 0` [E9]
-3. The rows_fct metric recorded a value of 0 at the alert time.
+3. The alert fired because rows_fct was 0.
    `rows_fct is 0, allowed range 84.0 to 180.0` [E1]
 
 ## Timeline
@@ -27,8 +51,8 @@
 
 ## Ruled out
 
-- A code change or configuration error caused the failure. `2026-12-07T06:35Z (1825 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]` [E5]
-- A recent commit introduced a bug. `Fix a typo in the runbook` [E8]
+- A code change caused the issue. `2026-12-08T07:35Z (325 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]` [E5]
+- The source data volume changed significantly. `no column value stands out in volume, average or empty share` [E7]
 
 ## Not seen
 
@@ -37,7 +61,7 @@
 ## How the confidence was scored
 
 - cause step quoted from evidence: 30
-- share of chain steps that are quoted: 20
+- share of chain steps that are quoted: 15
 - independent kinds of evidence: 20
 - reviewer: first step shows the cause: 0
 - reviewer: explains size and timing: 10
@@ -46,6 +70,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/H05 approve --by "your name"`
 
 ## Evidence
 
@@ -75,21 +101,10 @@ Waiting for a human: approve, reject or send back. Nothing has been changed.
 2026-12-08T07:35Z (325 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]
 ```
 
-### E8: show_commit(sha='8b361dd')
+### E7: the last 2 hours against the day before, by column value
 
 ```
-commit 8b361dd
-author person-6722
-date 2026-12-08T07:35:00Z
-message Fix a typo in the runbook
-
-diff --git a/docs/runbook.md b/docs/runbook.md
-index 5133ebd..1fc77b7 100644
---- a/docs/runbook.md
-+++ b/docs/runbook.md
-@@ -1 +1 @@
--revision 6
-+revision 31
+no column value stands out in volume, average or empty share
 ```
 
 ### E9: query(sql='SELECT run_id, task, started_at, seconds, state, rows_out FROM task_runs ORDER BY started_at DESC LIMIT 5;')

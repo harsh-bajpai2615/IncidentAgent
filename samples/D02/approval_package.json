@@ -1,6 +1,6 @@
 {
   "incident_id": "D02",
-  "created_at": "2026-12-23T04:06:01Z",
+  "created_at": "2026-12-25T05:31:29Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "duplicate_rate is 0.019, allowed range None to 0.01"
   },
+  "alert": "duplicate_rate is 0.019, allowed range None to 0.01",
   "diagnosis": {
     "failure_class": "sql_or_transformation",
     "severity": "medium",
@@ -84,6 +85,97 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Add DISTINCT to the SELECT clause in sql/fct_deliveries.sql line 2.",
+    "why": "This removes duplicates inserted since 2026-12-08T13:00Z, bringing duplicate_rate back below 0.01.",
+    "steps": [
+      {
+        "do": "Edit sql/fct_deliveries.sql to add DISTINCT before r.parcel_id.",
+        "undo": "Remove the word DISTINCT from the SELECT clause."
+      },
+      {
+        "do": "Commit the change and trigger a rebuild of fct_deliveries for run 2026-12-08T13:00Z onwards.",
+        "undo": "Revert the commit or manually delete the added DISTINCT keyword."
+      },
+      {
+        "do": "Wait for the next scheduled run at 2026-12-08T15:00Z to complete.",
+        "undo": "N/A"
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Slight performance overhead due to DISTINCT sorting.",
+        "likelihood": "low",
+        "guard": "Monitor scan_lag_minutes; it should stay under 35 minutes."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "duplicate_rate is 0.018 at the last reading, usual 0 (0 to 0). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Data integrity is restored for ops_dashboard and eta_model consumers.",
+      "disturbs": "The build task will take slightly longer than usual during the affected period.",
+      "if_not_done": "Duplicate rows continue to accumulate, corrupting analytics until the query is fixed."
+    },
+    "change": {
+      "repository": "repo",
+      "files": [
+        "sql/fct_deliveries.sql"
+      ],
+      "patch": "--- a/sql/fct_deliveries.sql\n+++ b/sql/fct_deliveries.sql\n@@ -1,5 +1,5 @@\n INSERT INTO fct_deliveries (parcel_id, scan_ts, facility_id, region, weight_kg, run_id)\n-SELECT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n+SELECT DISTINCT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n FROM raw_scans r\n JOIN dim_facility f ON f.facility_id = r.facility_id\n WHERE r.run_id = :run_id\n",
+      "rollback": "--- a/sql/fct_deliveries.sql\n+++ b/sql/fct_deliveries.sql\n@@ -1,5 +1,5 @@\n INSERT INTO fct_deliveries (parcel_id, scan_ts, facility_id, region, weight_kg, run_id)\n-SELECT DISTINCT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n+SELECT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n FROM raw_scans r\n JOIN dim_facility f ON f.facility_id = r.facility_id\n WHERE r.run_id = :run_id\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is duplicate_rate back between 0 and 0 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.018,
+        "low": 0.0,
+        "high": 0.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Is duplicate_rate back in range?",
+        "problem": "could not convert string to float: 'no rows'"
+      }
+    ],
+    "rollback": {
+      "when": "If duplicate_rate spikes again immediately after the rebuild.",
+      "how": "Revert to the commit without DISTINCT and manually deduplicate the table if needed."
+    },
+    "repair_data": "The next build will overwrite duplicates with distinct rows; no manual cleanup required.",
+    "prevent": "Add a pre-commit hook or CI check that runs the SQL against a test dataset to verify row counts match input.",
+    "alternative": {
+      "option": "Manually delete duplicate rows from fct_deliveries.",
+      "why_not": "This is temporary; duplicates will reappear on the next run without fixing the query."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Take a record from `raw_scans` with `parcel_id='P1'`, `scan_ts='2026-12-08T13:05:00Z'`, and `run_id='R1'`. The current query (without DISTINCT) joins this with `dim_facility` where `facility_id='F1'` (region 'North'). If `raw_scans` contains two rows for `P1` in the same run (e.g., due to a retry or sensor glitch), the join produces two output rows: `(P1, 2026-12-08T13:05:00Z, F1, North, ...)` and `(P1, 2026-12-08T13",
+      "reason": "The change adds the DISTINCT keyword back to the SELECT clause, which ensures that even if the join produces multiple rows for the same parcel_id within a run, only one unique row is inserted into fct_deliveries. This directly addresses the root cause identified in the diagnosis: the removal of DISTINCT allowed duplicates to be written.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -128,10 +220,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 4,
-    "prompt_tokens": 14137,
-    "output_tokens": 1361,
-    "seconds": 234.2,
+    "calls": 7,
+    "prompt_tokens": 21993,
+    "output_tokens": 3074,
+    "seconds": 268.5,
     "tool_calls": 0,
     "external_services": []
   }

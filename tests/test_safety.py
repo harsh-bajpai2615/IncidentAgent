@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from agent.evidence import Ledger, mask
-from agent.investigate import check, confidence, shows
+from agent.investigate import check, confidence, shows, verdict_schema
 from agent.llm import Model
 from agent.report import fingerprint
 from agent.sources import Refused, Sources
@@ -127,6 +127,13 @@ class Claims(unittest.TestCase):
                 item = log.add("log", f"read {n}", line)
                 self.assertEqual(shows("error_naming_its_reason", {"evidence": item["id"], "quote": line}, log), want)
         self.assertEqual(shows("setting_change", {"evidence": "E1", "quote": '"timeout_s": 5'}, self.ledger), "cause")
+
+    def test_a_notice_cannot_be_called_a_metric(self):
+        kinds = lambda e, ok=True: verdict_schema({"evidence": e, "verified": ok}, self.ledger)["properties"]["first_step_record"]["enum"]  # noqa: E731
+        self.assertNotIn("metric_or_alert", kinds("E1"))
+        self.assertIn("nothing_relevant", kinds("E1"))
+        self.assertIn("metric_or_alert", kinds("E2"))
+        self.assertIn("metric_or_alert", kinds("E1", False))
 
     def test_symptom_alone_is_never_conclusive(self):
         yes = {"first_step_shows": "cause", "explains_size_and_timing": True}

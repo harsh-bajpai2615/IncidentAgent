@@ -1,6 +1,6 @@
 {
   "incident_id": "H06",
-  "created_at": "2026-12-23T04:47:05Z",
+  "created_at": "2026-12-25T18:06:46Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "rows_fct is 0, allowed range 84.0 to 180.0"
   },
+  "alert": "rows_fct is 0, allowed range 84.0 to 180.0",
   "diagnosis": {
     "failure_class": "infrastructure_or_config",
     "severity": "high",
@@ -96,6 +97,88 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Add rows_per_load_limit=5000 to resources.json and swap task order in schedule.json.",
+    "why": "Restoring the limit allows loading 127 rows; swapping tasks ensures fct_deliveries updates before quota checks fail.",
+    "steps": [
+      {
+        "do": "Edit repo/config/resources.json to add rows_per_load_limit: 5000 under ingest_scans.",
+        "undo": "Remove the added line."
+      },
+      {
+        "do": "Edit repo/config/schedule.json to move build_fct_deliveries before ingest_scans in the order array.",
+        "undo": "Swap the tasks back to original order."
+      },
+      {
+        "do": "Commit changes and deploy config.",
+        "undo": "Revert commit."
+      },
+      {
+        "do": "Trigger manual replay for run_2026-12-08_13Z.",
+        "undo": "Skip replay if data is consistent."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Reordering tasks might delay ingestion if build_fct_deliveries fails.",
+        "likelihood": "low",
+        "guard": "Monitor scheduler.log for task=build_fct_deliveries state=failed."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 0 at the last reading, usual 119.5 (109 to 129). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Data flows correctly again, restoring fct_deliveries row count to expected range.",
+      "disturbs": "Brief pause during config deployment and manual replay execution.",
+      "if_not_done": "fct_deliveries remains at 0 rows, breaking ops_dashboard and eta_model until quota is restored manually."
+    },
+    "change": null,
+    "checks": [
+      {
+        "question": "Is rows_fct back between 109 and 129 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 109.0,
+        "high": 129.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Verify fct_deliveries has rows from the affected run.",
+        "problem": "it returns 0 now, inside 0 to 150, so it would pass without any fix"
+      }
+    ],
+    "rollback": {
+      "when": "If scheduler.log shows quotaExceeded errors again after deployment.",
+      "how": "Revert the edits to repo/config/resources.json and repo/config/schedule.json."
+    },
+    "repair_data": "Replay run_2026-12-08_13Z by re-running ingest_scans with new config; no duplicate load occurs due to run_id check in SQL.",
+    "prevent": "Add a pre-deployment check that quota for parcel_lake.rows_per_load is >= 500 before deploying config changes.",
+    "alternative": {
+      "option": "Increase memory_mb for ingest_scans instead of rows_per_load_limit.",
+      "why_not": "Memory does not control row count limits; only quota settings do."
+    },
+    "open_problems": [
+      "the old text of the edit in config/resources.json occurs 0 times, it has to occur once and change. The closest lines there are ['\"ingest_scans\": {', '\"memory_mb\": 256', '\"memory_mb\": 512']"
+    ],
+    "review": null,
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": false,
+      "rollback restores every byte": null,
+      "changed files are still valid": null,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": false
+    },
+    "suggested_decision": "send back"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -113,7 +196,7 @@
     },
     {
       "id": "E10",
-      "kind": "file",
+      "kind": "log",
       "call": "read_file(file='cloud/audit.jsonl', start=0)",
       "text": "1: {\"ts\": \"2026-11-28T00:00:00Z\", \"actor\": \"terraform-prod\", \"method\": \"SetIamPolicy\", \"resource\": \"loader@parcel-lake\", \"detail\": \"grant warehouse.dataEditor\"}\n2: {\"ts\": \"2026-12-08T12:42:00Z\", \"actor\": \"billing-guard\", \"method\": \"UpdateQuota\", \"resource\": \"parcel_lake.rows_per_load\", \"detail\": \"limit 5000 changed to 40\"}",
       "instruction_like": false
@@ -140,10 +223,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 4,
-    "prompt_tokens": 13444,
-    "output_tokens": 880,
-    "seconds": 95.2,
+    "calls": 6,
+    "prompt_tokens": 17806,
+    "output_tokens": 2495,
+    "seconds": 301.1,
     "tool_calls": 1,
     "external_services": []
   }

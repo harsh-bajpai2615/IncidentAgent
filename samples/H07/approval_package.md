@@ -2,23 +2,78 @@
 
 **Signal:** rows_fct is 235, allowed range 83.3 to 178.5
 
-**Root cause:** A planned backfill job (CHG-88) processed historical scans that were held over the weekend, resulting in a legitimate increase in row count.
+**Root cause:** A planned backfill job processed historical scan data that arrived late, causing the `fct_deliveries` table row count to double its usual volume.
 
 **Where:** pipeline  
-**Path:** tickets/CHG-88.md > ingest_scans task > build_fct_deliveries task > rows_fct metric  
+**Path:** landing_scans > ingest_scans > build_fct_deliveries > rows_fct  
 **Class:** pipeline  
 **Severity:** low  
 **Confidence:** high (100 of 100)
 
+## Recommendation
+
+**No code or setting changes required; the alert is a false alarm due to a planned backfill.**
+
+The row count increase matches the approved change request CHG-88 for processing late scans.
+
+**Action:** no_change  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Acknowledge that rows_fct=253 is expected per ticket CHG-88 opened at 12:42Z.
+   Undo: None; the data remains valid.
+2. Close alert AL-120813 as a false alarm and notify stakeholders that the backfill is complete.
+   Undo: Reopen alert if new data deviates from CHG-88 expectations.
+
+### Impact
+
+- Measured: rows_fct is 253 at the last reading, usual 119 (105 to 129). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Prevents unnecessary investigation and maintains trust in the platform's integrity.
+- While it is made: None; no system changes are made.
+- If nobody acts: Unnecessary engineering time spent investigating a known, approved event.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Stakeholders may think the pipeline broke because row counts doubled. | high | Communicate clearly that this is a planned event per CHG-88. |
+
+### Rollback
+
+- When: 
+- How: 
+
+### Records of the affected period
+
+No repair needed; data is correct per the backfill plan.
+
+### Also considered
+
+- Adjusting the alert threshold to allow higher row counts. Not chosen: Incorrect; the system behavior is valid, and thresholds should reflect normal operations, not temporary backfills.
+
+### To catch it earlier
+
+Ensure all planned data volume changes are documented in tickets before execution.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: not needed
+- rollback restores every byte: not needed
+- changed files are still valid: not needed
+- a check is red now and will show the fix: not needed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
-1. A change request was opened to process late scans, which explains the volume spike.
+1. A change request was opened to process a backfill of late scans.
    `The carrier resends held scans from the weekend during this window. Expect about twice the usual rows in fct_deliveries.` [E11]
-2. The ingestion task processed these late scans and produced a larger output than usual.
+2. The ingestion task processed these scans, resulting in double the usual row count.
    `run_2026-12-08_13Z | ingest_scans | 2026-12-08T13:00:00Z | 29.4 | success | 246` [E10]
-3. The build task consumed the larger input and generated a row count exceeding the allowed limit.
-   `run_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 11.5 | success | 235` [E10]
-4. The monitor fired because the row count of 235 was outside the allowed range.
+3. The build task produced a row count that exceeded the allowed threshold.
    `rows_fct is 235, allowed range 83.3 to 178.5` [E1]
 
 ## Timeline
@@ -30,7 +85,7 @@
 
 ## Ruled out
 
-- The alert is not a false alarm caused by a monitor configuration change or code update. `run_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 11.5 | success | 235` [E10]
+- The alert is not a false alarm caused by a monitor configuration change or typo fix. `run_2026-12-08_13Z | build_fct_deliveries | 2026-12-08T13:04:00Z | 11.5 | success | 235` [E10]
 
 ## How the confidence was scored
 
@@ -44,6 +99,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/H07 approve --by "your name"`
 
 ## Evidence
 

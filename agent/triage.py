@@ -1,4 +1,5 @@
 """Facts worked out in plain code before the model is asked anything."""
+import csv
 import json
 import re
 from collections import Counter
@@ -6,6 +7,10 @@ from datetime import datetime, timedelta
 from statistics import median
 
 STAMP = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?")
+
+
+def stamp():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def parse_time(text):
@@ -26,18 +31,79 @@ def signal_time(text):
     return max((parse_time(m[0]) for m in STAMP.finditer(text)), default=None)
 
 
+TIMES = {"ts", "time", "timestamp", "recorded_at", "date", "datetime"}
+LEVELS = ("severity", "level", "levelname", "log_level")
+MESSAGES = ("message", "msg", "textPayload", "text", "event", "error")
+
+
+def json_rows(p):
+    for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            yield n, line, row
+
+
+def flat(value, path=""):
+    if isinstance(value, dict):
+        return [x for k, v in value.items() for x in flat(v, f"{path}.{k}" if path else k)]
+    return [(path, value)] if isinstance(value, (str, int, float)) else []
+
+
+def log_lines(src):
+    """Text logs line by line, and JSON logs as one line of time, level, message and labels."""
+    for p in src.files:
+        if p.suffix == ".log":
+            for line in p.read_text(errors="replace").splitlines():
+                yield src.name(p), line
+        elif p.suffix in {".jsonl", ".ndjson"}:
+            for _, line, row in json_rows(p):
+                if any(k in row for k in LEVELS):
+                    parts = flat(row)
+                    when = next((v for k, v in parts if k.split(".")[-1].lower() in TIMES and parse_time(str(v))), "")
+                    level = next(str(row[k]) for k in LEVELS if k in row)
+                    said = [str(v) for k, v in parts if k.split(".")[-1] in MESSAGES]
+                    labels = [f"{k.split('.')[-1]}={v}" for k, v in parts if "labels." in k]
+                    yield src.name(p), " ".join([str(when), level, *labels, *said])
+
+
+def csv_metrics(src):
+    for p in src.files:
+        if p.suffix != ".csv" or p.stat().st_size > 20_000_000:
+            continue
+        with open(p, newline="", errors="replace") as f:
+            rows = csv.DictReader(f)
+            cols = {c.lower(): c for c in rows.fieldnames or [] if c}
+            when = next((cols[c] for c in cols if c in TIMES), None)
+            if not when:
+                continue
+            for r in rows:
+                t = parse_time(r[when])
+                pairs = [(r[cols["metric"]], r[cols["value"]])] if {"metric", "value"} <= set(cols) else [(c, v) for c, v in r.items() if c != when]
+                for name, v in pairs:
+                    try:
+                        yield name, t, float(v)
+                    except (TypeError, ValueError):
+                        continue
+
+
 def metrics(src):
     out = {}
+    for name, t, v in csv_metrics(src):
+        if t:
+            out.setdefault(name, []).append((t, v))
     for db in src.databases:
         for (table,) in src._sql(db, "SELECT name FROM sqlite_master WHERE type = 'table'")[1]:
             cols = src._sql(db, f'SELECT * FROM "{table}"', limit=1)[0]
-            when = next((c for c in cols if c.lower() in {"ts", "time", "timestamp", "recorded_at"}), None)
+            when = next((c for c in cols if c.lower() in TIMES), None)
             if not when or not {"metric", "value"} <= {c.lower() for c in cols}:
                 continue
             for name, t, v in src._sql(db, f'SELECT metric, "{when}", value FROM "{table}" ORDER BY "{when}"', limit=20000)[1]:
                 if isinstance(v, (int, float)) and parse_time(t):
                     out.setdefault(name, []).append((parse_time(t), v))
-    return dict(sorted(out.items()))
+    return {k: sorted(v) for k, v in sorted(out.items())}
 
 
 def metric_history(src, fired):
@@ -53,17 +119,14 @@ def metric_history(src, fired):
 def log_changes(src, fired, window=timedelta(hours=24)):
     before, after, sample = Counter(), Counter(), {}
     edge = fired - timedelta(minutes=30)
-    for p in src.files:
-        if p.suffix != ".log":
+    for file, line in log_lines(src):
+        t = parse_time(line)
+        if t is None or t < fired - window:
             continue
-        for line in p.read_text(errors="replace").splitlines():
-            t = parse_time(line)
-            if t is None or t < fired - window:
-                continue
-            key = (src.name(p), template(line))
-            (after if t >= edge else before)[key] += 1
-            if t >= edge:
-                sample.setdefault(key, line[:300])
+        key = (file, template(line))
+        (after if t >= edge else before)[key] += 1
+        if t >= edge:
+            sample.setdefault(key, line[:300])
     new = [f"NEW since the signal, {after[k]} times, {k[0]}: {sample[k]}" for k in after if k not in before]
     gone = [f"STOPPED since the signal, was {before[k]} times, {k[0]}: {k[1][:200]}" for k in before if k not in after and before[k] >= 6]
     return "\n".join(new + gone) or "no log line pattern appeared or stopped around the signal"
@@ -72,13 +135,9 @@ def log_changes(src, fired, window=timedelta(hours=24)):
 def changes(src, fired, window):
     rows = [(c["when"], f"commit {c['sha']} by {c['author']}: {c['subject']} [{', '.join(c['files'][:6])}]") for c in src.commits(60)]
     for p in src.files:
-        if p.suffix == ".jsonl":
-            for line in p.read_text(errors="replace").splitlines():
-                try:
-                    json.loads(line)
-                except ValueError:
-                    continue
-                if STAMP.search(line):
+        if p.suffix in {".jsonl", ".ndjson"}:
+            for _, line, row in json_rows(p):
+                if STAMP.search(line) and not any(k in row for k in LEVELS):
                     rows.append((STAMP.search(line)[0], f"{src.name(p)}: {line[:300]}"))
         elif p.suffix in {".md", ".txt"} and STAMP.search(p.read_text(errors="replace")[:600]):
             text = p.read_text(errors="replace")
@@ -114,7 +173,7 @@ def date_mentions(src, fired, most=12):
     """Calendars, plans and reference files with an entry for the day of the signal."""
     day, out = f"{fired:%Y-%m-%d}", []
     for p in src.files:
-        if p.suffix not in {".log", ".jsonl"} and p.name not in {"alert.json", "signal.json"}:
+        if p.suffix not in {".log", ".jsonl", ".ndjson"} and not (p.suffix == ".csv" and p.stat().st_size > 20_000) and p.name not in {"alert.json", "signal.json"}:
             out += [f"{src.name(p)}: {line.strip()[:200]}" for line in p.read_text(errors="replace").splitlines() if day in line]
     return "\n".join(out[:most])
 

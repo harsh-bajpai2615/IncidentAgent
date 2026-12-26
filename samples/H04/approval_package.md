@@ -10,6 +10,83 @@
 **Severity:** high  
 **Confidence:** high (95 of 100)
 
+## Recommendation
+
+**Change repo/config/ingest.json line 3 timeout_seconds from 5 to 60.**
+
+Restoring the 60s timeout allows the ingest task in asia-south1 to complete before timing out, restoring data flow.
+
+**Action:** edit_files  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Edit repo/config/ingest.json to set timeout_seconds back to 60.
+   Undo: Revert the edit or change value back to 5.
+2. Commit and deploy the configuration change.
+   Undo: Rollback the commit.
+3. Trigger a replay of the affected period (2026-12-08T13:00Z to 2026-12-08T14:00Z).
+   Undo: Cancel the replay job.
+
+### Exact change
+
+```diff
+--- a/config/ingest.json
++++ b/config/ingest.json
+@@ -4 +4 @@
+-  "timeout_seconds": 5,
++  "timeout_seconds": 60,
+```
+
+The rollback patch is in the JSON file. Both were tried on a scratch copy.
+
+### Impact
+
+- Measured: rows_fct is 0 at the last reading, usual 115.5 (108 to 127). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Data ingestion resumes normally, restoring row counts in fct_deliveries for ops_dashboard and eta_model.
+- While it is made: Brief pause during config commit and subsequent replay of the affected hour.
+- If nobody acts: The ingest task will continue to fail with DeadlineExceeded errors, keeping rows_fct at 0.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Increased latency if API calls consistently exceed 60s. | low | Monitor task duration metrics; alert if average exceeds 50s. |
+
+### How to see that it worked
+
+- Is rows_fct back between 108 and 127 for three readings in a row? Now 0, which fails, as it should before the fix.
+- Verify row count in fct_deliveries is within healthy range. Now 0, which fails, as it should before the fix.
+  `SELECT COUNT(*) FROM fct_deliveries WHERE run_id = (SELECT MAX(run_id) FROM task_runs WHERE task='build_fct_deliveries');` has to return 81.2 to 174
+
+### Rollback
+
+- When: If row count drops below 81.2 or errors reappear immediately after change.
+- How: Revert the edit in repo/config/ingest.json to timeout_seconds: 5 and redeploy.
+
+### Records of the affected period
+
+Replay the failed run (run_2026-12-08_13Z) using the restored configuration; no manual data fix needed as source is intact.
+
+### Also considered
+
+- Increase memory_mb for ingest_scans in repo/config/resources.json. Not chosen: The root cause is the API timeout limit, not resource exhaustion; increasing memory will not fix the DeadlineExceeded error.
+
+### To catch it earlier
+
+Add a pre-commit check or CI gate to ensure timeout_seconds does not drop below 30s.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: passed
+- rollback restores every byte: passed
+- changed files are still valid: passed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. Commit 2add2f7 reduced the API timeout from 60s to 5s.
@@ -44,6 +121,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/H04 approve --by "your name"`
 
 ## Evidence
 

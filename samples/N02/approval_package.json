@@ -1,0 +1,246 @@
+{
+  "incident_id": "N02",
+  "created_at": "2026-12-25T18:39:14Z",
+  "verdict": "incident",
+  "signal": {
+    "alert_id": "AL-120814",
+    "fired_at": "2026-12-08T14:00:00Z",
+    "monitor": "rows_fct",
+    "table": "fct_deliveries",
+    "value": 69,
+    "allowed": [
+      84.7,
+      181.5
+    ],
+    "message": "rows_fct is 69, allowed range 84.7 to 181.5"
+  },
+  "alert": "rows_fct is 69, allowed range 84.7 to 181.5",
+  "diagnosis": {
+    "failure_class": "sql_or_transformation",
+    "severity": "medium",
+    "component": "sql_or_transformation",
+    "path": [
+      "sql/fct_deliveries.sql",
+      "fct_deliveries",
+      "rows_fct"
+    ],
+    "root_cause": "A code change in `sql/fct_deliveries.sql` introduced a condition `AND f.region <> 'south'`, which explicitly filters out all records from the south region before they are inserted into the fact table.",
+    "timeline": [
+      {
+        "at": "2026-12-08T07:35Z",
+        "event": "commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]"
+      },
+      {
+        "at": "2026-12-08T12:42Z",
+        "event": "commit 90dc3e2 by person-67c9: Leave test region out of deliveries [sql/fct_deliveries.sql]"
+      },
+      {
+        "at": "2026-12-08T14:00Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "Commit 90dc3e2 added a filter to exclude the 'south' region from the delivery fact table.",
+        "evidence": "E9",
+        "quote": "-WHERE r.run_id = :run_id\n+WHERE r.run_id = :run_id AND f.region <> 'south'",
+        "verified": true
+      },
+      {
+        "claim": "The SQL query now filters out all rows where the facility region is 'south'.",
+        "evidence": "E9",
+        "quote": "AND f.region <> 'south'",
+        "verified": true
+      },
+      {
+        "claim": "Rows belonging to the 'south' region were dropped from `fct_deliveries` before aggregation.",
+        "evidence": "E7",
+        "quote": "region=south has 0 rows in the last 2 hours, usually 78",
+        "verified": true
+      },
+      {
+        "claim": "The drop in row count caused the `rows_fct` metric to fall below the allowed threshold.",
+        "evidence": "E1",
+        "quote": "rows_fct is 69, allowed range 84.7 to 181.5",
+        "verified": true
+      }
+    ],
+    "ruled_out": [
+      {
+        "claim": "The alert was not caused by a change in the ingestion pipeline or task scheduling.",
+        "evidence": "E5",
+        "quote": "2026-12-08T12:42Z (78 min before the signal) commit 90dc3e2 by person-67c9: Leave test region out of deliveries",
+        "verified": true
+      }
+    ],
+    "missing": [],
+    "confidence": {
+      "score": 100,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 5
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The record E9 is a git commit diff showing a change to `sql/fct_deliveries.sql`. The diff explicitly adds the condition `AND f.region <> 'south'` to the `WHERE` clause. This code change directly explains why rows from the 'south' region (E7",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Remove the filter `AND f.region <> 'south'` from `sql/fct_deliveries.sql` line 6.",
+    "why": "This restores inclusion of south region rows, raising `rows_fct` back into the allowed range [84.7, 181.5].",
+    "steps": [
+      {
+        "do": "Commit a change to `sql/fct_deliveries.sql` removing the region filter.",
+        "undo": "Revert the commit or re-apply the edit if needed."
+      },
+      {
+        "do": "Trigger the `build_fct_deliveries` task to reprocess data for run_id :run_id.",
+        "undo": "Wait for the next scheduled run or manually trigger again."
+      },
+      {
+        "do": "Verify `rows_fct` metric returns to normal range in monitoring dashboard.",
+        "undo": "N/A"
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Reprocessing may duplicate rows if not handled correctly by the pipeline.",
+        "likelihood": "low",
+        "guard": "Ensure `build_fct_deliveries` uses `INSERT ... SELECT DISTINCT` or upsert logic."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 80 at the last reading, usual 120 (88 to 133). 1 of 3 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T14:00Z to 2026-12-08T16:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Restores accurate delivery counts for the south region, fixing alerts for `ops_dashboard` and `eta_model`.",
+      "disturbs": "Brief pause in pipeline while reprocessing occurs; no data loss.",
+      "if_not_done": "Alerts persist, dashboards show incorrect metrics, and ETA models degrade for south region customers."
+    },
+    "change": {
+      "repository": "repo",
+      "files": [
+        "sql/fct_deliveries.sql"
+      ],
+      "patch": "--- a/sql/fct_deliveries.sql\n+++ b/sql/fct_deliveries.sql\n@@ -2,4 +2,4 @@\n SELECT DISTINCT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n FROM raw_scans r\n JOIN dim_facility f ON f.facility_id = r.facility_id\n-WHERE r.run_id = :run_id AND f.region <> 'south'\n+WHERE r.run_id = :run_id\n",
+      "rollback": "--- a/sql/fct_deliveries.sql\n+++ b/sql/fct_deliveries.sql\n@@ -2,4 +2,4 @@\n SELECT DISTINCT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n FROM raw_scans r\n JOIN dim_facility f ON f.facility_id = r.facility_id\n-WHERE r.run_id = :run_id\n+WHERE r.run_id = :run_id AND f.region <> 'south'\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is rows_fct back between 88 and 133 for three readings in a row?",
+        "source": "metric history",
+        "now": 80.0,
+        "low": 88.0,
+        "high": 133.0,
+        "fails_now": false
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Verify row count is within healthy range",
+        "problem": "query refused: Incorrect number of bindings supplied. The current statement uses 1, and there are 0 supplied."
+      }
+    ],
+    "rollback": {
+      "when": "If `rows_fct` drops again immediately after fix, the upstream data source may be unstable.",
+      "how": "Revert to previous commit or re-apply filter temporarily while investigating upstream."
+    },
+    "repair_data": "The new run overwrites old rows in `fct_deliveries`; no manual repair needed due to `DISTINCT` and overwrite pattern.",
+    "prevent": "Add a pre-commit check or code review rule forbidding region filters unless explicitly documented.",
+    "alternative": {
+      "option": "Increase allowed range for `rows_fct` metric.",
+      "why_not": "This hides the real data loss issue rather than fixing the root cause."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Take a record from `raw_scans` where `f.region` (joined from `dim_facility`) is 'south'.\n1. Input to the SQL query: The row exists in `raw_scans` and matches `run_id = :run_id`.\n2. Join condition: Matches successfully with `dim_facility`.\n3. Filter expression evaluation: The current code evaluates `f.region <> 'south'`. Since `f.region` is 'south', this returns `FALSE`.\n4. Output: The row is excluded from the result,",
+      "reason": "The change removes the explicit filter that was dropping south region rows, directly addressing the root cause identified in the diagnosis.",
+      "removes_cause": true,
+      "new_harm": "None; removing a restrictive filter to restore expected data flow is safe given the `DISTINCT` clause prevents duplication."
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": false,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "send back"
+  },
+  "revision": 1,
+  "sent_back_with": null,
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "alert.json",
+      "text": "{\n  \"alert_id\": \"AL-120814\",\n  \"fired_at\": \"2026-12-08T14:00:00Z\",\n  \"monitor\": \"rows_fct\",\n  \"table\": \"fct_deliveries\",\n  \"value\": 69,\n  \"allowed\": [\n    84.7,\n    181.5\n  ],\n  \"message\": \"rows_fct is 69, allowed range 84.7 to 181.5\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E5",
+      "kind": "change",
+      "call": "changes and notices near the signal",
+      "text": "2026-12-07T06:35Z (1885 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]\n2026-12-07T21:35Z (985 min before the signal) commit d3b2f2c by person-d922: Change colour of the ops dashboard header [dashboards/ops.json]\n2026-12-08T07:35Z (385 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]\n2026-12-08T12:42Z (78 min before the signal) commit 90dc3e2 by person-67c9: Leave test region out of deliveries [sql/fct_deliveries.sql]",
+      "instruction_like": false
+    },
+    {
+      "id": "E7",
+      "kind": "data",
+      "call": "the last 2 hours against the day before, by column value",
+      "text": "fct_deliveries: facility_id=BLR1 has 0 rows in the last 2 hours, usually 43\nfct_deliveries: facility_id=MAA3 has 0 rows in the last 2 hours, usually 35\nfct_deliveries: region=south has 0 rows in the last 2 hours, usually 78",
+      "instruction_like": false
+    },
+    {
+      "id": "E9",
+      "kind": "change",
+      "call": "show_commit(sha='90dc3e2')",
+      "text": "commit 90dc3e2\nauthor person-67c9\ndate 2026-12-08T12:42:00Z\nmessage Leave test region out of deliveries\n\ndiff --git a/sql/fct_deliveries.sql b/sql/fct_deliveries.sql\nindex 5bcf855..e85ec7a 100644\n--- a/sql/fct_deliveries.sql\n+++ b/sql/fct_deliveries.sql\n@@ -2,4 +2,4 @@ INSERT INTO fct_deliveries (parcel_id, scan_ts, facility_id, region, weight_kg,\n SELECT DISTINCT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id\n FROM raw_scans r\n JOIN dim_facility f ON f.facility_id = r.facility_id\n-WHERE r.run_id = :run_id\n+WHERE r.run_id = :run_id AND f.region <> 'south'",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "0b1e16711b060f3a2e7fe0bd28fc11b9accdd79c1db608b47d243749e9f309e6",
+    "sha256_after": "0b1e16711b060f3a2e7fe0bd28fc11b9accdd79c1db608b47d243749e9f309e6",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 5,
+    "prompt_tokens": 13858,
+    "output_tokens": 1755,
+    "seconds": 239.5,
+    "tool_calls": 0,
+    "external_services": []
+  }
+}

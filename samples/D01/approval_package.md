@@ -10,6 +10,83 @@
 **Severity:** medium  
 **Confidence:** high (100 of 100)
 
+## Recommendation
+
+**Change repo/config/ingest.json fields scan_ts to scanned_at.**
+
+This maps the new upstream field 'scanned_at' to our internal 'scan_ts', stopping null propagation.
+
+**Action:** edit_files  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Edit repo/config/ingest.json to map 'scan_ts' to 'scanned_at'.
+   Undo: Revert the file change.
+2. Re-run task_runs for run_id=run_2026-12-08_14Z.
+   Undo: Delete the new run and re-run the previous successful run.
+
+### Exact change
+
+```diff
+--- a/config/ingest.json
++++ b/config/ingest.json
+@@ -6,5 +6,5 @@
+   "fields": {
+     "parcel_id": "parcel_id",
+-    "scan_ts": "scan_ts",
++    "scan_ts": "scanned_at",
+     "facility_id": "facility_id",
+     "weight_kg": "weight_kg"
+```
+
+The rollback patch is in the JSON file. Both were tried on a scratch copy.
+
+### Impact
+
+- Measured: null_scan_ts_rate is 1 at the last reading, usual 0 (0 to 0). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Ingestion resumes correctly, populating scan_ts for new data.
+- While it is made: One pipeline run must be re-executed.
+- If nobody acts: Alert persists; downstream dashboards show missing timestamps.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Future data from upstream will be misread if they revert to 'scan_ts'. | low | Monitor contract changes in the provider API. |
+
+### How to see that it worked
+
+- Is null_scan_ts_rate back between 0 and 0 for three readings in a row? Now 1, which fails, as it should before the fix.
+
+### Rollback
+
+- When: New records still have null scan_ts after re-running the task.
+- How: Revert repo/config/ingest.json and re-run the task.
+
+### Records of the affected period
+
+Replay run_id=run_2026-12-08_14Z to rebuild fct_deliveries with correct timestamps.
+
+### Also considered
+
+- Fix upstream provider immediately. Not chosen: We cannot control their schedule; we must adapt our ingestion first.
+
+### To catch it earlier
+
+Add a schema validation step in ingest.py that alerts if 'scan_ts' is missing but 'scanned_at' exists.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: passed
+- rollback restores every byte: passed
+- changed files are still valid: passed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. The upstream source stopped populating the scan_ts field and started using scanned_at instead.
@@ -43,6 +120,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D01 approve --by "your name"`
 
 ## Evidence
 

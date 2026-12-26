@@ -1,6 +1,6 @@
 {
   "incident_id": "H05",
-  "created_at": "2026-12-23T04:45:29Z",
+  "created_at": "2026-12-25T18:01:44Z",
   "verdict": "inconclusive",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,18 +14,18 @@
     ],
     "message": "rows_fct is 0, allowed range 84.0 to 180.0"
   },
+  "alert": "rows_fct is 0, allowed range 84.0 to 180.0",
   "diagnosis": {
     "failure_class": "pipeline",
     "severity": "high",
     "component": "pipeline",
     "path": [
-      "task_runs",
       "ingest_scans",
       "build_fct_deliveries",
       "fct_deliveries",
       "rows_fct"
     ],
-    "root_cause": "The ingest_scans and build_fct_deliveries tasks completed successfully but produced zero output rows in run_2026-12-08_14Z.",
+    "root_cause": "The ingest_scans and build_fct_deliveries tasks completed successfully but output 0 rows in run_2026-12-08_14Z.",
     "timeline": [
       {
         "at": "2026-12-08T07:35Z",
@@ -54,7 +54,7 @@
         "verified": true
       },
       {
-        "claim": "The rows_fct metric recorded a value of 0 at the alert time.",
+        "claim": "The alert fired because rows_fct was 0.",
         "evidence": "E1",
         "quote": "rows_fct is 0, allowed range 84.0 to 180.0",
         "verified": true
@@ -62,15 +62,15 @@
     ],
     "ruled_out": [
       {
-        "claim": "A code change or configuration error caused the failure.",
+        "claim": "A code change caused the issue.",
         "evidence": "E5",
-        "quote": "2026-12-07T06:35Z (1825 min before the signal) commit a87d165 by person-6722: Update on-call rota in the runbook [docs/runbook.md]",
+        "quote": "2026-12-08T07:35Z (325 min before the signal) commit 8b361dd by person-6722: Fix a typo in the runbook [docs/runbook.md]",
         "verified": true
       },
       {
-        "claim": "A recent commit introduced a bug.",
-        "evidence": "E8",
-        "quote": "Fix a typo in the runbook",
+        "claim": "The source data volume changed significantly.",
+        "evidence": "E7",
+        "quote": "no column value stands out in volume, average or empty share",
         "verified": true
       }
     ],
@@ -82,7 +82,7 @@
       "level": "low",
       "parts": {
         "cause step quoted from evidence": 30,
-        "share of chain steps that are quoted": 20,
+        "share of chain steps that are quoted": 15,
         "independent kinds of evidence": 20,
         "reviewer: first step shows the cause": 0,
         "reviewer: explains size and timing": 10,
@@ -91,12 +91,43 @@
       "conclusive": false
     },
     "review": {
-      "reason": "The record E9 shows that the `ingest_scans` task completed with state 'success' but produced 0 rows_out. This directly explains why the downstream table `fct_deliveries` has 0 rows (the symptom) and why the alert fired at 13:00:00Z (the `f_",
-      "first_step_record": "low_or_zero_count",
+      "reason": "The first step claims that the `ingest_scans` task produced 0 rows. The evidence (E9) is a query result showing the `task_runs` table, which lists tasks with their state and `rows_out`. This record explicitly shows `state: success` and `row",
+      "first_step_record": "metric_or_alert",
       "explains_size_and_timing": true,
       "first_step_shows": "symptom"
     }
   },
+  "recommendation": {
+    "action": "hold",
+    "summary": "No change is recommended, because the cause has not been shown.",
+    "why": "A change made on a guess can add a second fault and hides the traces of the first.",
+    "steps": [
+      {
+        "do": "Get this record: a record of the cause itself: the evidence read so far shows the symptom only",
+        "undo": "nothing to undo, this only reads"
+      }
+    ],
+    "suggested_decision": "send back",
+    "impact": {
+      "measured": [
+        "rows_fct is 0 at the last reading, usual 120 (112 to 132). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ]
+    },
+    "checks": [
+      {
+        "question": "Is rows_fct back between 112 and 132 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 112.0,
+        "high": 132.0,
+        "fails_now": true
+      }
+    ]
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -113,10 +144,10 @@
       "instruction_like": false
     },
     {
-      "id": "E8",
-      "kind": "change",
-      "call": "show_commit(sha='8b361dd')",
-      "text": "commit 8b361dd\nauthor person-6722\ndate 2026-12-08T07:35:00Z\nmessage Fix a typo in the runbook\n\ndiff --git a/docs/runbook.md b/docs/runbook.md\nindex 5133ebd..1fc77b7 100644\n--- a/docs/runbook.md\n+++ b/docs/runbook.md\n@@ -1 +1 @@\n-revision 6\n+revision 31",
+      "id": "E7",
+      "kind": "data",
+      "call": "the last 2 hours against the day before, by column value",
+      "text": "no column value stands out in volume, average or empty share",
       "instruction_like": false
     },
     {
@@ -149,9 +180,9 @@
     "seed": 11,
     "temperature": 0,
     "calls": 10,
-    "prompt_tokens": 36855,
-    "output_tokens": 3260,
-    "seconds": 440.7,
+    "prompt_tokens": 37349,
+    "output_tokens": 3327,
+    "seconds": 387.8,
     "tool_calls": 2,
     "external_services": []
   }

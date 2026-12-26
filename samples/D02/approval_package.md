@@ -10,6 +10,85 @@
 **Severity:** medium  
 **Confidence:** high (95 of 100)
 
+## Recommendation
+
+**Add DISTINCT to the SELECT clause in sql/fct_deliveries.sql line 2.**
+
+This removes duplicates inserted since 2026-12-08T13:00Z, bringing duplicate_rate back below 0.01.
+
+**Action:** edit_files  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Edit sql/fct_deliveries.sql to add DISTINCT before r.parcel_id.
+   Undo: Remove the word DISTINCT from the SELECT clause.
+2. Commit the change and trigger a rebuild of fct_deliveries for run 2026-12-08T13:00Z onwards.
+   Undo: Revert the commit or manually delete the added DISTINCT keyword.
+3. Wait for the next scheduled run at 2026-12-08T15:00Z to complete.
+   Undo: N/A
+
+### Exact change
+
+```diff
+--- a/sql/fct_deliveries.sql
++++ b/sql/fct_deliveries.sql
+@@ -1,5 +1,5 @@
+ INSERT INTO fct_deliveries (parcel_id, scan_ts, facility_id, region, weight_kg, run_id)
+-SELECT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id
++SELECT DISTINCT r.parcel_id, r.scan_ts, r.facility_id, f.region, r.weight_kg, r.run_id
+ FROM raw_scans r
+ JOIN dim_facility f ON f.facility_id = r.facility_id
+ WHERE r.run_id = :run_id
+```
+
+The rollback patch is in the JSON file. Both were tried on a scratch copy.
+
+### Impact
+
+- Measured: duplicate_rate is 0.018 at the last reading, usual 0 (0 to 0). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Data integrity is restored for ops_dashboard and eta_model consumers.
+- While it is made: The build task will take slightly longer than usual during the affected period.
+- If nobody acts: Duplicate rows continue to accumulate, corrupting analytics until the query is fixed.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Slight performance overhead due to DISTINCT sorting. | low | Monitor scan_lag_minutes; it should stay under 35 minutes. |
+
+### How to see that it worked
+
+- Is duplicate_rate back between 0 and 0 for three readings in a row? Now 0.018, which fails, as it should before the fix.
+
+### Rollback
+
+- When: If duplicate_rate spikes again immediately after the rebuild.
+- How: Revert to the commit without DISTINCT and manually deduplicate the table if needed.
+
+### Records of the affected period
+
+The next build will overwrite duplicates with distinct rows; no manual cleanup required.
+
+### Also considered
+
+- Manually delete duplicate rows from fct_deliveries. Not chosen: This is temporary; duplicates will reappear on the next run without fixing the query.
+
+### To catch it earlier
+
+Add a pre-commit hook or CI check that runs the SQL against a test dataset to verify row counts match input.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: passed
+- rollback restores every byte: passed
+- changed files are still valid: passed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. The SQL query was modified to remove the DISTINCT keyword.
@@ -38,6 +117,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D02 approve --by "your name"`
 
 ## Evidence
 

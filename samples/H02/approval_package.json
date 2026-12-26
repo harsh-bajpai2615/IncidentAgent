@@ -1,6 +1,6 @@
 {
   "incident_id": "H02",
-  "created_at": "2026-12-23T04:28:32Z",
+  "created_at": "2026-12-25T17:46:13Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "rows_fct is 72, allowed range 84.0 to 180.0"
   },
+  "alert": "rows_fct is 72, allowed range 84.0 to 180.0",
   "diagnosis": {
     "failure_class": "schema_or_contract",
     "severity": "high",
@@ -98,6 +99,97 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Add DEL2 and BLR1 back to reference/facilities.csv before MAA3.",
+    "why": "Restoring these facility definitions allows the build task to include their rows, raising the count from 72 to the expected ~120.",
+    "steps": [
+      {
+        "do": "Edit reference/facilities.csv to insert DEL2,north and BLR1,south lines.",
+        "undo": "Revert the file edit or restore commit 70ad7e7."
+      },
+      {
+        "do": "Trigger a new run of build_fct_deliveries for run_id=run_2026-12-08_14Z.",
+        "undo": "Wait for the next scheduled run or manually trigger again."
+      },
+      {
+        "do": "Verify row count in fct_deliveries exceeds 84.",
+        "undo": "N/A"
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Reintroducing facilities might re-expose data quality issues if they were removed for a reason.",
+        "likelihood": "low",
+        "guard": "Review the master sheet source to ensure BLR1 and DEL2 are valid."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 63 at the last reading, usual 120 (108 to 133). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Restores expected row counts for ops_dashboard and eta_model consumers.",
+      "disturbs": "None; only adds two lines to a reference file.",
+      "if_not_done": "Alert persists until the next scheduled run or manual trigger."
+    },
+    "change": {
+      "repository": "repo",
+      "files": [
+        "reference/facilities.csv"
+      ],
+      "patch": "--- a/reference/facilities.csv\n+++ b/reference/facilities.csv\n@@ -1,4 +1,6 @@\n facility_id,region\n BOM1,west\n+DEL2,north\n+BLR1,south\n MAA3,south\n CCU1,east\n",
+      "rollback": "--- a/reference/facilities.csv\n+++ b/reference/facilities.csv\n@@ -1,6 +1,4 @@\n facility_id,region\n BOM1,west\n-DEL2,north\n-BLR1,south\n MAA3,south\n CCU1,east\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is rows_fct back between 108 and 133 for three readings in a row?",
+        "source": "metric history",
+        "now": 63.0,
+        "low": 108.0,
+        "high": 133.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Current rows in fct_deliveries for latest run",
+        "problem": "it returned 0 before the incident, outside 84 to 180, so it would fail even after a good fix"
+      }
+    ],
+    "rollback": {
+      "when": "Row count drops again after change.",
+      "how": "Revert the edit to reference/facilities.csv and re-trigger the build task."
+    },
+    "repair_data": "The new build run will process existing raw_scans for the affected period without double-loading.",
+    "prevent": "Add a pre-commit hook or CI check to ensure row counts in reference files do not drop below historical baselines.",
+    "alternative": {
+      "option": "Revert commit 70ad7e7",
+      "why_not": "Direct file edit is more explicit and allows adding missing lines without relying on the original commit message context."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Take raw_scans record parcel_id=P360912554 (facility_id=DEL2). In the old file, dim_facility had key 'DEL2' mapping to 'north'. The SQL JOIN succeeded, and fct_deliveries included this row. In the new file, the line 'DEL2,north' is added back. Now dim_facility has key 'DEL2'. The JOIN succeeds again for this record.",
+      "reason": "Adding the missing facility definitions restores the join condition so that rows from raw_scans belonging to DEL2 and BLR1 are included in fct_deliveries, directly removing the root cause of the low row count.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -149,10 +241,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 3,
-    "prompt_tokens": 10307,
-    "output_tokens": 895,
-    "seconds": 203.3,
+    "calls": 6,
+    "prompt_tokens": 20809,
+    "output_tokens": 2551,
+    "seconds": 284.9,
     "tool_calls": 0,
     "external_services": []
   }

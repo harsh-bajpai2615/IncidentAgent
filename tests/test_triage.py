@@ -6,6 +6,7 @@ from pathlib import Path
 
 from agent import triage
 from agent.sources import Sources
+from testbed.incidents import build
 
 
 class Breakdown(unittest.TestCase):
@@ -40,6 +41,23 @@ class Breakdown(unittest.TestCase):
     def test_names_a_column_that_went_empty_even_if_it_is_the_time(self):
         self.assertIn("orders.amount: empty in 100%", self.facts(lambda r: r | {"amount": None}))
         self.assertIn("orders.placed: empty in", self.facts(lambda r: r | {"placed": None} if r["city"] == "Pune" else r))
+
+
+class OtherFormats(unittest.TestCase):
+    def test_json_logs_csv_metrics_and_audit_entries_are_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            build("C01", root)
+            src = Sources(root)
+            fired = triage.signal_time((src.root / "signal.json").read_text())
+            self.assertIn("orders_enriched_rows: usual", triage.metric_history(src, fired))
+            new = triage.log_changes(src, fired)
+            self.assertIn("reservation orders-batch has 20 slots", new)
+            self.assertIn("STOPPED since the signal", new)
+            build("K02", root)
+            src = Sources(root)
+            changes = triage.change_timeline(src, fired)
+            self.assertIn("compute.routers.patch", changes)
+            self.assertNotIn("Starting attempt", changes)
 
 
 if __name__ == "__main__":

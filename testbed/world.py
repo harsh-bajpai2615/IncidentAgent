@@ -260,8 +260,9 @@ class World:
                         "table": "fct_deliveries", "value": round(v, 4), "allowed": [low, high],
                         "message": f"{name} is {round(v, 3)}, allowed range {low} to {high}"}
 
-    def run(self, fault=None, stop_after_alert=2):
-        first = None
+    def run(self, fault=None, later=None):
+        """later maps an hour to a change made then, for example a fix. The run then goes on to the last hour."""
+        first, self.alerts = None, {}
         for h in range(self.hours):
             self.now = self.start + timedelta(hours=h + 1)
             for hour, who, path, msg in DECOYS:
@@ -271,6 +272,8 @@ class World:
                 real, self.now = self.now, self.now - timedelta(minutes=18)
                 fault(self)
                 self.now = real
+            if later and h in later:
+                later[h](self)
             run_id = f"run_{self.now:%Y-%m-%d_%HZ}"
             t = self.now
             for task in self.conf("config/schedule.json")["order"]:
@@ -284,7 +287,8 @@ class World:
                 t += timedelta(minutes=4)
             alert = self.monitor(self.measure(run_id))
             first = first or alert
-            if first and (h >= self.hours - 1 or alert and alert is not first):
+            self.alerts[h] = alert
+            if first and not later and (h >= self.hours - 1 or alert and alert is not first):
                 break
         self.db.commit()
         self.db.close()

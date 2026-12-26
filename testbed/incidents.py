@@ -2,6 +2,8 @@
 import json
 from datetime import timedelta
 
+from testbed import cloud
+
 
 def rename_field(w):
     w.mutate = lambda r: {("scanned_at" if k == "scan_ts" else k): v for k, v in r.items()}
@@ -97,9 +99,18 @@ def backfill(w):
              "Expect about twice the usual rows in fct_deliveries. Approved by Priya Nair.")
 
 
-def case(fault, failure_class, component, keywords, incident=True, conclusive=True, **world):
+def wrong_field(w):
+    w.set_conf("config/ingest.json", "Rohit Das", "Align field names with the contract draft", lambda c: c["fields"].update(facility_id="facility_code"))
+
+
+def filter_region(w):
+    sql = (w.repo / "sql/fct_deliveries.sql").read_text().replace("WHERE r.run_id = :run_id", "WHERE r.run_id = :run_id AND f.region <> 'south'")
+    w.commit("Neha Rao", "Leave test region out of deliveries", {"sql/fct_deliveries.sql": sql})
+
+
+def case(fault, failure_class, component, keywords, incident=True, conclusive=True, fix=None, **world):
     return {"fault": fault, "truth": {"incident": incident, "conclusive": conclusive, "class": failure_class,
-                                      "component": component, "keywords": keywords}, "world": world}
+                                      "component": component, "keywords": keywords, "fix": fix}, "world": world}
 
 
 HOLIDAY = {"start": "2026-12-23T12:00:00", "setup": holiday_setup}
@@ -127,13 +138,29 @@ HELD_OUT = {
     "H06": case(cut_quota, ["infrastructure_or_config", "cloud_service", "api_or_rate_limit"], ["quota", "ingest"], [["quota", "rows_per_load"], ["40"]], seed=26),
     "H07": case(backfill, ["none"], [], [["backfill"]], incident=False, seed=27),
 }
-ALL = DEV | HELD_OUT
+# The second platform. fix holds words that a right recommendation names, because this platform cannot replay it.
+CLOUD_DEV = {
+    "C01": case(cloud.slots, ["infrastructure_or_config", "cloud_service"], ["slot", "reservation"], [["slot"], ["20"]], fix=[["200"], ["slot"]], cloud=31),
+    "C02": case(cloud.partner_limit, ["api_or_rate_limit"], ["courier", "extract"], [["429", "limit"], ["120"]], fix=[["max_requests_per_minute"], ["120", "100", "110", "90"]], cloud=32),
+}
+# Written for Level 2 and run once, after the code was finished.
+NEW = {
+    "N01": case(wrong_field, ["infrastructure_or_config", "schema_or_contract"], ["ingest", "facility"], [["facility_code"]], seed=41),
+    "N02": case(filter_region, ["sql_or_transformation"], ["fct_deliveries"], [["south"], ["region"]], seed=42),
+    "K01": case(cloud.library, ["framework_or_code"], ["pandas", "requirements", "combine"], [["pandas"], ["2.2.3", "append"]], fix=[["1.5.3", "concat"]], cloud=43),
+    "K02": case(cloud.egress, ["infrastructure_or_config", "auth_or_connectivity"], ["nat", "egress"], [["egress-2"], ["allow", "nat"]], fix=[["egress-1", "allow list", "allowlist"]], cloud=44),
+    "K03": case(cloud.secret, ["auth_or_connectivity"], ["secret", "courier"], [["version"], ["disabled"]], fix=[["enable", "new version", "restore"]], cloud=45),
+    "K04": case(cloud.freeze, ["none"], [], [["maintenance", "chg-412", "pause"]], incident=False, fix=[], cloud=46),
+}
+ALL = DEV | HELD_OUT | CLOUD_DEV | NEW
 
 
-def build(incident_id, root):
+def build(incident_id, root, later=None, **more):
     from testbed.world import World
     spec = ALL[incident_id]
-    options = dict(spec["world"])
+    options = spec["world"] | more
+    if "cloud" in options:
+        return spec["fault"](cloud.Cloud(root, options["cloud"]))
     setup = options.pop("setup", None)
     w = World(root, **options)
     w.ticket("INC-107", "Low rows after token rotation", "Rows fell because the carrier API token had expired. "
@@ -142,7 +169,8 @@ def build(incident_id, root):
              w.start - timedelta(days=17))
     if setup:
         setup(w)
-    return w.run(spec["fault"])
+    w.first = w.run(spec["fault"], later)
+    return w if later else w.first
 
 
 def truth(incident_id):

@@ -7,7 +7,8 @@ import subprocess
 import time
 from pathlib import Path
 
-TEXT = {".log", ".json", ".jsonl", ".csv", ".md", ".txt", ".yaml", ".yml", ".sql", ".py", ".toml", ".ini", ".cfg", ".conf"}
+TEXT = {".log", ".json", ".jsonl", ".csv", ".md", ".txt", ".yaml", ".yml", ".sql", ".py", ".toml", ".ini", ".cfg", ".conf",
+        ".tf", ".tfvars", ".sh", ".xml", ".properties", ".ndjson"}
 READ_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
 GIT = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "--no-pager"]
 
@@ -33,7 +34,7 @@ class Sources:
                     continue
                 if p.suffix in {".db", ".sqlite", ".sqlite3"}:
                     self.databases.append(p)
-                elif p.suffix in TEXT:
+                elif p.suffix in TEXT or name in {"Dockerfile", "Makefile"}:
                     self.files.append(p)
         self.tools = {"search": self.search, "read_file": self.read_file, "query": self.query,
                       "list_commits": self.list_commits, "show_commit": self.show_commit}
@@ -95,13 +96,29 @@ class Sources:
         cols, rows = self._sql(self.databases[0], sql)
         return " | ".join(cols) + "\n" + ("\n".join(" | ".join(str(v)[:200] for v in r) for r in rows) or "no rows")
 
-    def _git(self, repo, *args):
+    def before(self, moment):
+        """A copy in memory of the first database without the records from that moment on. The file itself is only read."""
+        from agent.triage import parse_time
+        old = sqlite3.connect(":memory:")
+        src = sqlite3.connect(f"file:{self.databases[0]}?mode=ro", uri=True)
+        src.backup(old)
+        src.close()
+        for (table,) in old.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            cols = [r[1] for r in old.execute(f'PRAGMA table_info("{table}")')]
+            sample = old.execute(f'SELECT * FROM "{table}" ORDER BY rowid DESC LIMIT 50').fetchall()
+            col = next((c for i, c in enumerate(cols) if sample and all(parse_time(str(r[i])) for r in sample) and len(str(sample[0][i])) < 40), None)
+            if col:
+                old.create_function("late", 1, lambda v: int((parse_time(str(v)) or moment) >= moment))
+                old.execute(f'DELETE FROM "{table}" WHERE late("{col}")')
+        return old
+
+    def _git(self, repo, *args, strip=True):
         env = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
                "GIT_OPTIONAL_LOCKS": "0", "TZ": "UTC"}
         r = subprocess.run([*GIT, "-C", str(repo), *args], capture_output=True, text=True, env=env, timeout=20)
         if r.returncode:
             raise Refused(f"git refused: {r.stderr.strip()[:200]}")
-        return r.stdout.strip()
+        return r.stdout.strip() if strip else r.stdout
 
     def commits(self, limit=30):
         out = []
@@ -131,3 +148,29 @@ class Sources:
             except Refused as e:
                 error = e
         raise error if self.repos else Refused("no git repository in this workspace")
+
+    def commit_patch(self, sha):
+        if not re.fullmatch(r"[0-9a-f]{6,40}", sha):
+            raise Refused("a commit id is 6 to 40 hex characters")
+        for repo in self.repos:
+            try:
+                names = self._git(repo, "show", "--no-ext-diff", "--no-textconv", "--no-renames", "--format=", "--name-only", sha).splitlines()
+                patch = self._git(repo, "show", "--no-ext-diff", "--no-textconv", "--no-renames", "--format=", "-U1", sha, strip=False)
+                return repo, names, patch
+            except Refused as e:
+                error = e
+        raise error if self.repos else Refused("no git repository in this workspace")
+
+    def at_head(self, repo, name):
+        try:
+            return self._git(repo, "show", "--no-textconv", f"HEAD:{name}", strip=False)
+        except Refused:
+            return None
+
+    def repo_file(self, name):
+        """Repository and path inside it for a file named from the workspace, from the repository or by its last part."""
+        for p in self.match(name) + self.match("*/" + name):
+            for repo in self.repos:
+                if p.is_relative_to(repo):
+                    return repo, p.relative_to(repo).as_posix()
+        raise Refused(f"no file {name} in a git repository of this workspace")

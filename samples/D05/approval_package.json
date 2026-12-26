@@ -1,6 +1,6 @@
 {
   "incident_id": "D05",
-  "created_at": "2026-12-23T04:18:20Z",
+  "created_at": "2026-12-25T16:52:52Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "rows_fct is 0, allowed range 83.3 to 178.5"
   },
+  "alert": "rows_fct is 0, allowed range 83.3 to 178.5",
   "diagnosis": {
     "failure_class": "infrastructure_or_config",
     "severity": "high",
@@ -104,6 +105,97 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Change memory_mb for build_fct_deliveries from 128 to 512 in repo/config/resources.json.",
+    "why": "Restoring the 512MB limit prevents OOMKilled errors, allowing row insertion and fixing the zero-row alert.",
+    "steps": [
+      {
+        "do": "Edit repo/config/resources.json to set memory_mb back to 512 for build_fct_deliveries.",
+        "undo": "Revert the edit or re-apply the commit that reduced memory."
+      },
+      {
+        "do": "Commit and deploy the configuration change.",
+        "undo": "Rollback the deployment."
+      },
+      {
+        "do": "Trigger a replay of run_2026-12-08_13Z to rebuild fct_deliveries rows.",
+        "undo": "Cancel the replay if it fails or produces incorrect data."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Increased cost due to higher memory allocation.",
+        "likelihood": "high",
+        "guard": "Monitor cloud spend; revert if budget is exceeded."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 0 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Restores data freshness for ops_dashboard and eta_model consumers.",
+      "disturbs": "Temporary pause during config update and task replay.",
+      "if_not_done": "Data remains stale; downstream models fail to train or predict."
+    },
+    "change": {
+      "repository": "repo",
+      "files": [
+        "config/resources.json"
+      ],
+      "patch": "--- a/config/resources.json\n+++ b/config/resources.json\n@@ -1,6 +1,6 @@\n {\n   \"build_fct_deliveries\": {\n-    \"memory_mb\": 128\n+    \"memory_mb\": 512\n   },\n   \"ingest_scans\": {\n     \"memory_mb\": 256\n",
+      "rollback": "--- a/config/resources.json\n+++ b/config/resources.json\n@@ -1,6 +1,6 @@\n {\n   \"build_fct_deliveries\": {\n-    \"memory_mb\": 512\n+    \"memory_mb\": 128\n   },\n   \"ingest_scans\": {\n     \"memory_mb\": 256\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is rows_fct back between 105 and 132 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 105.0,
+        "high": 132.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Verify rows exist in fct_deliveries for run_2026-12-08_13Z",
+        "problem": "it returns 0 now, inside 0 to 150, so it would pass without any fix"
+      }
+    ],
+    "rollback": {
+      "when": "If the task fails again with OOMKilled after the change.",
+      "how": "Revert repo/config/resources.json to memory_mb: 128 and investigate query optimization."
+    },
+    "repair_data": "Replay the failed run_2026-12-08_13Z task using the scheduler; no manual data insertion needed.",
+    "prevent": "Add a memory usage alert threshold at 90% of the limit to catch growth before OOM.",
+    "alternative": {
+      "option": "Optimize the SQL query in repo/sql/fct_deliveries.sql to use less memory.",
+      "why_not": "The current query is simple; increasing memory is faster and safer than risking logic errors during optimization."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Take run_id=run_2026-12-08_13Z from task_runs (latest). It has state=failed and rows_out=0. The root cause is the container being OOMKilled at peak=128MB with limit=128MB. In repo/config/resources.json, x.get(",
+      "reason": "Restoring memory_mb to 512 removes the OOMKilled constraint that caused the task failure and zero rows.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -162,10 +254,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 3,
-    "prompt_tokens": 11049,
-    "output_tokens": 1045,
-    "seconds": 220.4,
+    "calls": 5,
+    "prompt_tokens": 18311,
+    "output_tokens": 1880,
+    "seconds": 342.5,
     "tool_calls": 0,
     "external_services": []
   }

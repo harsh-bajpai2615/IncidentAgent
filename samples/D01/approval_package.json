@@ -1,6 +1,6 @@
 {
   "incident_id": "D01",
-  "created_at": "2026-12-23T03:51:50Z",
+  "created_at": "2026-12-25T05:27:00Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "null_scan_ts_rate is 1.0, allowed range None to 0.05"
   },
+  "alert": "null_scan_ts_rate is 1.0, allowed range None to 0.05",
   "diagnosis": {
     "failure_class": "schema_or_contract",
     "severity": "medium",
@@ -94,6 +95,93 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Change repo/config/ingest.json fields scan_ts to scanned_at.",
+    "why": "This maps the new upstream field 'scanned_at' to our internal 'scan_ts', stopping null propagation.",
+    "steps": [
+      {
+        "do": "Edit repo/config/ingest.json to map 'scan_ts' to 'scanned_at'.",
+        "undo": "Revert the file change."
+      },
+      {
+        "do": "Re-run task_runs for run_id=run_2026-12-08_14Z.",
+        "undo": "Delete the new run and re-run the previous successful run."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Future data from upstream will be misread if they revert to 'scan_ts'.",
+        "likelihood": "low",
+        "guard": "Monitor contract changes in the provider API."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "null_scan_ts_rate is 1 at the last reading, usual 0 (0 to 0). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Ingestion resumes correctly, populating scan_ts for new data.",
+      "disturbs": "One pipeline run must be re-executed.",
+      "if_not_done": "Alert persists; downstream dashboards show missing timestamps."
+    },
+    "change": {
+      "repository": "repo",
+      "files": [
+        "config/ingest.json"
+      ],
+      "patch": "--- a/config/ingest.json\n+++ b/config/ingest.json\n@@ -6,5 +6,5 @@\n   \"fields\": {\n     \"parcel_id\": \"parcel_id\",\n-    \"scan_ts\": \"scan_ts\",\n+    \"scan_ts\": \"scanned_at\",\n     \"facility_id\": \"facility_id\",\n     \"weight_kg\": \"weight_kg\"\n",
+      "rollback": "--- a/config/ingest.json\n+++ b/config/ingest.json\n@@ -6,5 +6,5 @@\n   \"fields\": {\n     \"parcel_id\": \"parcel_id\",\n-    \"scan_ts\": \"scanned_at\",\n+    \"scan_ts\": \"scan_ts\",\n     \"facility_id\": \"facility_id\",\n     \"weight_kg\": \"weight_kg\"\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is null_scan_ts_rate back between 0 and 0 for three readings in a row?",
+        "source": "metric history",
+        "now": 1.0,
+        "low": 0.0,
+        "high": 0.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Are any recent records still null?",
+        "problem": "it returned 111 before the incident, outside 0 to 0, so it would fail even after a good fix"
+      }
+    ],
+    "rollback": {
+      "when": "New records still have null scan_ts after re-running the task.",
+      "how": "Revert repo/config/ingest.json and re-run the task."
+    },
+    "repair_data": "Replay run_id=run_2026-12-08_14Z to rebuild fct_deliveries with correct timestamps.",
+    "prevent": "Add a schema validation step in ingest.py that alerts if 'scan_ts' is missing but 'scanned_at' exists.",
+    "alternative": {
+      "option": "Fix upstream provider immediately.",
+      "why_not": "We cannot control their schedule; we must adapt our ingestion first."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "Record P535722995 from run_2026-12-08_14Z has payload.scanned_at='2026-12-08T18:54:05+05:30' and no scan_ts.",
+      "reason": "The change maps the new upstream field 'scanned_at' to our internal 'scan_ts', so parse() will now extract the timestamp instead of None, removing the root cause.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -138,10 +226,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 4,
-    "prompt_tokens": 20133,
-    "output_tokens": 1124,
-    "seconds": 147.7,
+    "calls": 7,
+    "prompt_tokens": 30119,
+    "output_tokens": 2887,
+    "seconds": 306.2,
     "tool_calls": 3,
     "external_services": []
   }

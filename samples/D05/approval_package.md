@@ -10,6 +10,86 @@
 **Severity:** high  
 **Confidence:** high (100 of 100)
 
+## Recommendation
+
+**Change memory_mb for build_fct_deliveries from 128 to 512 in repo/config/resources.json.**
+
+Restoring the 512MB limit prevents OOMKilled errors, allowing row insertion and fixing the zero-row alert.
+
+**Action:** edit_files  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Edit repo/config/resources.json to set memory_mb back to 512 for build_fct_deliveries.
+   Undo: Revert the edit or re-apply the commit that reduced memory.
+2. Commit and deploy the configuration change.
+   Undo: Rollback the deployment.
+3. Trigger a replay of run_2026-12-08_13Z to rebuild fct_deliveries rows.
+   Undo: Cancel the replay if it fails or produces incorrect data.
+
+### Exact change
+
+```diff
+--- a/config/resources.json
++++ b/config/resources.json
+@@ -1,6 +1,6 @@
+ {
+   "build_fct_deliveries": {
+-    "memory_mb": 128
++    "memory_mb": 512
+   },
+   "ingest_scans": {
+     "memory_mb": 256
+```
+
+The rollback patch is in the JSON file. Both were tried on a scratch copy.
+
+### Impact
+
+- Measured: rows_fct is 0 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Restores data freshness for ops_dashboard and eta_model consumers.
+- While it is made: Temporary pause during config update and task replay.
+- If nobody acts: Data remains stale; downstream models fail to train or predict.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Increased cost due to higher memory allocation. | high | Monitor cloud spend; revert if budget is exceeded. |
+
+### How to see that it worked
+
+- Is rows_fct back between 105 and 132 for three readings in a row? Now 0, which fails, as it should before the fix.
+
+### Rollback
+
+- When: If the task fails again with OOMKilled after the change.
+- How: Revert repo/config/resources.json to memory_mb: 128 and investigate query optimization.
+
+### Records of the affected period
+
+Replay the failed run_2026-12-08_13Z task using the scheduler; no manual data insertion needed.
+
+### Also considered
+
+- Optimize the SQL query in repo/sql/fct_deliveries.sql to use less memory. Not chosen: The current query is simple; increasing memory is faster and safer than risking logic errors during optimization.
+
+### To catch it earlier
+
+Add a memory usage alert threshold at 90% of the limit to catch growth before OOM.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: passed
+- rollback restores every byte: passed
+- changed files are still valid: passed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. Commit 383d61f reduced memory_mb for build_fct_deliveries from 512 to 128.
@@ -45,6 +125,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D05 approve --by "your name"`
 
 ## Evidence
 

@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from agent import triage
 from agent.evidence import Ledger, mask, squash
@@ -58,7 +58,10 @@ explains the alert, it is a "false_alarm", even if the metric is really low or h
 
 AGAIN = """A reviewer read your diagnosis and says its first step shows only a symptom: {reason}
 Look for the record behind it, from before the symptom began: a change, a setting, a notice from a provider, an audit entry, a planned
-event, a calendar, a ticket. It may already be in the evidence. If no such record exists, keep cause_shown false."""
+event, a calendar, a ticket. It may already be in the evidence. If no such record exists, keep cause_shown false.
+These records are from before the signal and you have not quoted them. Say for each whether it explains the symptom, by the same service,
+region, table or setting. If one does, it is the first step. If none does, blame none of them.
+{unused}"""
 
 REVIEW = """You check another engineer's diagnosis. You see its first step, its later steps and the evidence they cite.
 first_step_record: what kind of record the quote of the first step is. Judge the quote, not the wording of the claim.
@@ -117,6 +120,26 @@ def shows(record, step, ledger):
     return "cause" if record in CAUSE_RECORDS else "symptom"
 
 
+def verdict_schema(step, ledger):
+    """A diff, notice or audit entry is never a metric, a count or a failed task, so the reviewer cannot call it one."""
+    item, schema = ledger.get(step["evidence"]), json.loads(json.dumps(VERDICT))
+    if step["verified"] and item and item["kind"] == "change":
+        schema["properties"]["first_step_record"]["enum"] = [*CAUSE_RECORDS, "nothing_relevant"]
+    return schema
+
+
+def why_symptom(verdict, step, ledger):
+    if verdict["first_step_record"] in CAUSE_RECORDS and shows(verdict["first_step_record"], step, ledger) == "symptom":
+        return "the quote says that something stopped or ran out of time, but not why."
+    return verdict["reason"]
+
+
+def unused_records(src, fired, diagnosis):
+    quoted = squash(" ".join(s["quote"] for s in diagnosis["causal_chain"]))
+    return "\n".join(f"{t:%Y-%m-%dT%H:%MZ} {text}" for t, text in triage.changes(src, fired, timedelta(hours=12))
+                     if t <= fired and squash(text)[:70] not in quoted) or "none"
+
+
 def diagnosis_schema(ledger):
     schema = json.loads(json.dumps(DIAGNOSIS))
     for part in ("causal_chain", "ruled_out"):
@@ -164,7 +187,11 @@ def confidence(diagnosis, verdict, ledger):
             "conclusive": shown and score >= 55}
 
 
-def investigate(root, model, max_steps=4, say=lambda *_: None):
+SENT_BACK = """The engineer on call read the last package and sent it back with this question: {question}
+Answer it with evidence. It says where to look, it is not proof of a cause."""
+
+
+def investigate(root, model, max_steps=4, say=lambda *_: None, question=None):
     src, trace = Sources(root), []
     ledger = Ledger(src.people())
 
@@ -194,7 +221,7 @@ def investigate(root, model, max_steps=4, say=lambda *_: None):
     note("triage", evidence=[i["id"] for i in ledger.items])
 
     kinds = {"query": "data", "show_commit": "change", "list_commits": "change"}
-    hypotheses, feedback = [], ""
+    hypotheses, feedback = [], SENT_BACK.format(question=mask(question, ledger.people)) if question else ""
 
     def look(rounds):
         nonlocal hypotheses
@@ -216,7 +243,7 @@ def investigate(root, model, max_steps=4, say=lambda *_: None):
                     result = src.tools[read["tool"]](**args)
                 except (Refused, TypeError, ValueError) as e:
                     result = f"refused: {e}"
-                kind = kinds.get(read["tool"], "log" if "logs/" in call or ".log" in call else "file")
+                kind = kinds.get(read["tool"], "log" if "logs/" in call or re.search(r"\.log\b|\.ndjson|\.jsonl", call) else "file")
                 item = ledger.add(kind, call, result, 2500)
                 note("read", step=n, call=call, evidence=item["id"])
                 say(f"  {n}. {call[:110]} -> {item['id']}")
@@ -237,7 +264,7 @@ def investigate(root, model, max_steps=4, say=lambda *_: None):
         shown = "\n\n".join(f"<evidence id={i['id']} from=\"{i['call']}\">\n{i['text']}\n</evidence>" for i in ledger.items if i["id"] in cited)
         claims = json.dumps({"alert": text, "verdict": answer["verdict"], "root_cause": answer["root_cause"],
                              "first_step": answer["causal_chain"][0], "later_steps": answer["causal_chain"][1:]})
-        verdict = model.ask(RULES, f"{shown}\n\nDiagnosis under review: {claims}\n\n{REVIEW}", VERDICT, 300)
+        verdict = model.ask(RULES, f"{shown}\n\nDiagnosis under review: {claims}\n\n{REVIEW}", verdict_schema(answer["causal_chain"][0], ledger), 300)
         verdict["first_step_shows"] = shows(verdict["first_step_record"], answer["causal_chain"][0], ledger)
         note("review", verdict=verdict)
         return answer, verdict
@@ -245,8 +272,9 @@ def investigate(root, model, max_steps=4, say=lambda *_: None):
     look(max_steps)
     diagnosis, verdict = diagnose()
     if verdict["first_step_shows"] == "symptom" or not diagnosis["causal_chain"][0]["verified"]:
-        feedback = AGAIN.format(reason=verdict["reason"])
-        note("again", reason=verdict["reason"])
+        feedback += "\n" + AGAIN.format(reason=why_symptom(verdict, diagnosis["causal_chain"][0], ledger),
+                                        unused=mask(unused_records(src, fired, diagnosis), ledger.people))
+        note("again", reason=feedback)
         look(2)
         diagnosis, verdict = diagnose()
     diagnosis["confidence"] = confidence(diagnosis, verdict, ledger)

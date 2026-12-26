@@ -1,6 +1,6 @@
 {
   "incident_id": "D03",
-  "created_at": "2026-12-23T04:14:39Z",
+  "created_at": "2026-12-25T05:34:30Z",
   "verdict": "incident",
   "signal": {
     "alert_id": "AL-120813",
@@ -14,6 +14,7 @@
     ],
     "message": "rows_fct is 0, allowed range 83.3 to 178.5"
   },
+  "alert": "rows_fct is 0, allowed range 83.3 to 178.5",
   "diagnosis": {
     "failure_class": "auth_or_connectivity",
     "severity": "high",
@@ -92,6 +93,83 @@
       "first_step_shows": "cause"
     }
   },
+  "recommendation": {
+    "action": "restore_access_or_quota",
+    "summary": "Restore warehouse.dataEditor permission for loader@parcel-lake on dataset parcel_lake.",
+    "why": "The ingest task failed because the IAM policy revoked this specific permission. Restoring it allows data loading to resume.",
+    "steps": [
+      {
+        "do": "Grant warehouse.dataEditor permission to loader@parcel-lake on parcel_lake.",
+        "undo": "Revoke the permission again if access is no longer needed."
+      },
+      {
+        "do": "Trigger a replay of the ingest_scans task for run_2026-12-08_13Z.",
+        "undo": "Cancel the replay job if it fails or is unnecessary."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Loader gains broader write access than intended.",
+        "likelihood": "low",
+        "guard": "Apply the permission only to the specific dataset parcel_lake and review quarterly."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "rows_fct is 0 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.",
+        "Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.",
+        "Fed by the affected table: eta_model, ops_dashboard."
+      ],
+      "benefit": "Data flow resumes, restoring row counts in fct_deliveries for dashboards eta_model and ops_dashboard.",
+      "disturbs": "Temporary pause while permission is applied and replay job runs.",
+      "if_not_done": "fct_deliveries remains empty, causing alerts to persist and downstream models to fail."
+    },
+    "change": null,
+    "checks": [
+      {
+        "question": "Is rows_fct back between 105 and 132 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 105.0,
+        "high": 132.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [
+      {
+        "question": "Verify rows loaded in latest run",
+        "problem": "it returned 35 before the incident, outside 0 to 24, so it would fail even after a good fix"
+      }
+    ],
+    "rollback": {
+      "when": "If data integrity issues appear after replay.",
+      "how": "Revoke the permission and re-run validation checks before restoring it."
+    },
+    "repair_data": "Replay the failed run_2026-12-08_13Z to load missing rows into raw_scans and fct_deliveries.",
+    "prevent": "Add an automated alert for IAM policy changes on loader@parcel-lake within the last hour.",
+    "alternative": {
+      "option": "Create a new service account with correct permissions.",
+      "why_not": "This introduces a new identity and increases operational complexity compared to restoring the existing one."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "loader@parcel-lake",
+      "reason": "The root cause is the revocation of `warehouse.dataEditor` permission at 12:42Z; restoring this specific permission directly addresses the access denied error preventing data ingestion, while replaying the failed task ensures the missing rows are loaded back into `raw_scans` and `fct_deliveries`, resolving the zero-row alert without hiding symptoms or loos\u0435\u043d",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": null,
+      "rollback restores every byte": null,
+      "changed files are still valid": null,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
   "evidence": [
     {
       "id": "E1",
@@ -136,10 +214,10 @@
     "model_digest": "56671c2ab938",
     "seed": 11,
     "temperature": 0,
-    "calls": 4,
-    "prompt_tokens": 13490,
-    "output_tokens": 1498,
-    "seconds": 244.1,
+    "calls": 6,
+    "prompt_tokens": 17803,
+    "output_tokens": 2185,
+    "seconds": 180.9,
     "tool_calls": 0,
     "external_services": []
   }

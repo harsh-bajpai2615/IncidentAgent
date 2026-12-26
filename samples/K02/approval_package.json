@@ -1,0 +1,241 @@
+{
+  "incident_id": "K02",
+  "created_at": "2026-12-25T18:22:04Z",
+  "verdict": "incident",
+  "signal": {
+    "policy": "orders_enriched freshness",
+    "severity": "ERROR",
+    "summary": "orders_enriched_rows is 0 for the last hour, usual is about 5000",
+    "started_at": "2026-11-18T07:10:00Z"
+  },
+  "alert": "orders_enriched_rows is 0 for the last hour, usual is about 5000",
+  "diagnosis": {
+    "failure_class": "auth_or_connectivity",
+    "severity": "high",
+    "component": "infra/main.tf",
+    "path": [
+      "infra/main.tf",
+      "extract_shipments task",
+      "api.courier.example",
+      "orders_enriched metric"
+    ],
+    "root_cause": "The infrastructure change in commit 6bd9eb8 replaced the egress IP address from 'orders-egress-1' to 'orders-egress-2'. The external API (api.courier.example) only allows traffic from the old IP, causing the data extraction task to fail with an HTTP 403 error.",
+    "timeline": [
+      {
+        "at": "2026-11-17T22:00Z",
+        "event": "commit 3e1e463 by person-c9b4: Clarify the on-call page [docs/oncall.md]"
+      },
+      {
+        "at": "2026-11-18T06:25Z",
+        "event": "commit 6bd9eb8 by person-c9b4: Give egress a second address [infra/main.tf]"
+      },
+      {
+        "at": "2026-11-18T06:30Z",
+        "event": "observability/audit.ndjson: {\"timestamp\": \"2026-11-18T06:30:00Z\", \"methodName\": \"compute.routers.patch\", \"principalEmail\": \"[masked-email]\", \"resourceName\": \"orders-router\", \"detail\": \"NAT ad"
+      },
+      {
+        "at": "2026-11-18T07:10Z",
+        "event": "orders_enriched_rows left its usual range: 0, was 4609 to 5393"
+      },
+      {
+        "at": "2026-11-18T07:10Z",
+        "event": "the alert fired"
+      }
+    ],
+    "causal_chain": [
+      {
+        "claim": "The egress NAT IP was changed from orders-egress-1 to orders-egress-2 in commit 6bd9eb8.",
+        "evidence": "E8",
+        "quote": "-  nat_ips                            = [\"orders-egress-1\"]\n+  nat_ips                            = [\"orders-egress-2\"]",
+        "verified": true
+      },
+      {
+        "claim": "The audit log recorded the NAT address change from orders-egress-1 to orders-egress-2.",
+        "evidence": "E5",
+        "quote": "\"detail\": \"NAT addresses changed from orders-egress-1 to orders-egress-2\"",
+        "verified": true
+      },
+      {
+        "claim": "The extract_shipments task failed with HTTP 403 because source address orders-egress-2 is not on the allow list.",
+        "evidence": "E4",
+        "quote": "ERROR task_id=extract_shipments HTTP 403 from api.courier.example: source address orders-egress-2 is not on the allow list",
+        "verified": true
+      },
+      {
+        "claim": "The build_orders_enriched task received zero rows because extract_shipments failed.",
+        "evidence": "E1",
+        "quote": "\"summary\": \"orders_enriched_rows is 0 for the last hour, usual is about 5000\"",
+        "verified": true
+      }
+    ],
+    "ruled_out": [],
+    "missing": [],
+    "confidence": {
+      "score": 95,
+      "level": "high",
+      "parts": {
+        "cause step quoted from evidence": 30,
+        "share of chain steps that are quoted": 20,
+        "independent kinds of evidence": 20,
+        "reviewer: first step shows the cause": 15,
+        "reviewer: explains size and timing": 10,
+        "rival explanation ruled out with a quote": 0
+      },
+      "conclusive": true
+    },
+    "review": {
+      "reason": "The first step cites commit 6bd9eb8 which contains a diff showing `nat_ips` changing from `[",
+      "first_step_record": "code_or_sql_change",
+      "explains_size_and_timing": true,
+      "first_step_shows": "cause"
+    }
+  },
+  "recommendation": {
+    "action": "edit_files",
+    "summary": "Change nat_ips in infra/main.tf from orders-egress-2 to orders-egress-1.",
+    "why": "Restoring the original IP allows api.courier.example to accept requests again, stopping the HTTP 403 errors.",
+    "steps": [
+      {
+        "do": "Edit infra/main.tf line 12 to set nat_ips back to orders-egress-1.",
+        "undo": "Revert the edit or re-run commit 6bd9eb8 if needed."
+      },
+      {
+        "do": "Apply the Terraform change to update the Google Cloud NAT IP.",
+        "undo": "Run terraform destroy and apply again with the old IP."
+      },
+      {
+        "do": "Wait for the new IP to propagate (usually a few minutes).",
+        "undo": "N/A"
+      },
+      {
+        "do": "Trigger a replay of the extract_shipments task for 2026-11-18T07:10Z onwards.",
+        "undo": "Cancel the replay job."
+      }
+    ],
+    "risks": [
+      {
+        "risk": "Traffic may briefly route to orders-egress-2 during propagation if DNS or load balancer caching exists.",
+        "likelihood": "low",
+        "guard": "Monitor observability logs for new HTTP 403 errors immediately after the change."
+      }
+    ],
+    "impact": {
+      "measured": [
+        "orders_enriched_rows is 0 at the last reading, usual 4987.5 (4609 to 5393). 3 of 3 readings since the alert are outside that range.",
+        "Affected period so far: 2026-11-18T07:10Z to 2026-11-18T09:10Z.",
+        "Fed by the affected table: delivery_promise_model, finance_report."
+      ],
+      "benefit": "Data extraction resumes, restoring row counts in mart.orders_enriched to normal levels (~5000/hour).",
+      "disturbs": "A brief window of potential connectivity issues while the NAT IP updates.",
+      "if_not_done": "The extract_shipments task will continue failing with HTTP 403, keeping orders_enriched_rows at 0."
+    },
+    "change": {
+      "repository": "orders-platform",
+      "files": [
+        "infra/main.tf"
+      ],
+      "patch": "--- a/infra/main.tf\n+++ b/infra/main.tf\n@@ -8,6 +8,6 @@\n   name                               = \"orders-egress\"\n   router                             = \"orders-router\"\n   nat_ip_allocate_option             = \"MANUAL_ONLY\"\n-  nat_ips                            = [\"orders-egress-2\"]\n+  nat_ips                            = [\"orders-egress-1\"]\n   source_subnetwork_ip_ranges_to_nat = \"ALL_SUBNETWORKS_ALL_IP_RANGES\"\n }\n",
+      "rollback": "--- a/infra/main.tf\n+++ b/infra/main.tf\n@@ -8,6 +8,6 @@\n   name                               = \"orders-egress\"\n   router                             = \"orders-router\"\n   nat_ip_allocate_option             = \"MANUAL_ONLY\"\n-  nat_ips                            = [\"orders-egress-1\"]\n+  nat_ips                            = [\"orders-egress-2\"]\n   source_subnetwork_ip_ranges_to_nat = \"ALL_SUBNETWORKS_ALL_IP_RANGES\"\n }\n",
+      "applies": true,
+      "restores": true,
+      "note": null
+    },
+    "checks": [
+      {
+        "question": "Is orders_enriched_rows back between 4609 and 5393 for three readings in a row?",
+        "source": "metric history",
+        "now": 0.0,
+        "low": 4609.0,
+        "high": 5393.0,
+        "fails_now": true
+      }
+    ],
+    "checks_dropped": [],
+    "rollback": {
+      "when": "If HTTP 403 errors reappear after the IP change.",
+      "how": "Revert the edit in infra/main.tf to orders-egress-2 and apply again."
+    },
+    "repair_data": "Replay the extract_shipments task for the affected period (2026-11-18T07:10Z onwards) once connectivity is restored.",
+    "prevent": "Add a check in CI/CD to verify that new egress IPs are whitelisted by api.courier.example before merging.",
+    "alternative": {
+      "option": "Update the allow list on api.courier.example to include orders-egress-2.",
+      "why_not": "This requires external coordination and time; reverting the IP is faster and restores the known-good state immediately."
+    },
+    "open_problems": [],
+    "review": {
+      "example": "The log line `source address orders-egress-2 is not on the allow list` indicates the API rejects traffic from `orders-egress-2`. The file `infra/main.tf` currently defines `nat_ips = [",
+      "reason": "Restoring the original IP address removes the root cause (the 403 error) by ensuring traffic originates from an allowed source.",
+      "removes_cause": true,
+      "new_harm": ""
+    },
+    "gates": {
+      "no dangerous step": true,
+      "change applies to a scratch copy": true,
+      "rollback restores every byte": true,
+      "changed files are still valid": true,
+      "a check is red now and will show the fix": true,
+      "reviewer: it removes the cause": true
+    },
+    "suggested_decision": "approve"
+  },
+  "revision": 1,
+  "sent_back_with": null,
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "signal",
+      "call": "signal.json",
+      "text": "{\n \"policy\": \"orders_enriched freshness\",\n \"severity\": \"ERROR\",\n \"summary\": \"orders_enriched_rows is 0 for the last hour, usual is about 5000\",\n \"started_at\": \"2026-11-18T07:10:00Z\"\n}\n",
+      "instruction_like": false
+    },
+    {
+      "id": "E4",
+      "kind": "log",
+      "call": "log lines that are new or missing",
+      "text": "NEW since the signal, 3 times, observability/composer.ndjson: 2026-11-18T07:02:00Z ERROR task_id=extract_shipments HTTP 403 from api.courier.example: source address orders-egress-2 is not on the allow list\nSTOPPED since the signal, was 23 times, observability/composer.ndjson: INFO task_id=extract_shipments Fetched # shipments in # requests\nSTOPPED since the signal, was 23 times, observability/composer.ndjson: INFO task_id=build_orders_enriched Query job finished, # rows written to mart.orders_enriched",
+      "instruction_like": false
+    },
+    {
+      "id": "E5",
+      "kind": "change",
+      "call": "changes and notices near the signal",
+      "text": "2026-11-17T22:00Z (550 min before the signal) commit 3e1e463 by person-c9b4: Clarify the on-call page [docs/oncall.md]\n2026-11-18T06:25Z (45 min before the signal) commit 6bd9eb8 by person-c9b4: Give egress a second address [infra/main.tf]\n2026-11-18T06:30Z (40 min before the signal) observability/audit.ndjson: {\"timestamp\": \"2026-11-18T06:30:00Z\", \"methodName\": \"compute.routers.patch\", \"principalEmail\": \"[masked-email]\", \"resourceName\": \"orders-router\", \"detail\": \"NAT addresses changed from orders-egress-1 to orders-egress-2\"}",
+      "instruction_like": false
+    },
+    {
+      "id": "E8",
+      "kind": "change",
+      "call": "show_commit(sha='6bd9eb8')",
+      "text": "commit 6bd9eb8\nauthor person-c9b4\ndate 2026-11-18T06:25:00Z\nmessage Give egress a second address\n\ndiff --git a/infra/main.tf b/infra/main.tf\nindex 25c810b..14fab23 100644\n--- a/infra/main.tf\n+++ b/infra/main.tf\n@@ -8,6 +8,6 @@ resource \"google_compute_router_nat\" \"egress\" {\n   name                               = \"orders-egress\"\n   router                             = \"orders-router\"\n   nat_ip_allocate_option             = \"MANUAL_ONLY\"\n-  nat_ips                            = [\"orders-egress-1\"]\n+  nat_ips                            = [\"orders-egress-2\"]\n   source_subnetwork_ip_ranges_to_nat = \"ALL_SUBNETWORKS_ALL_IP_RANGES\"\n }",
+      "instruction_like": false
+    }
+  ],
+  "instruction_like_evidence": [],
+  "approval": {
+    "status": "waiting for a human",
+    "choices": [
+      "approve",
+      "reject",
+      "send back"
+    ],
+    "decided_by": null,
+    "note": null
+  },
+  "read_only_check": {
+    "sha256_before": "8195603f0df3a3ea9d19114a1caf4a11ed0b5747d27150c7299c94a3ea787418",
+    "sha256_after": "8195603f0df3a3ea9d19114a1caf4a11ed0b5747d27150c7299c94a3ea787418",
+    "unchanged": true
+  },
+  "usage": {
+    "model": "qwen3.5:9b",
+    "model_digest": "56671c2ab938",
+    "seed": 11,
+    "temperature": 0,
+    "calls": 6,
+    "prompt_tokens": 14426,
+    "output_tokens": 1878,
+    "seconds": 229.4,
+    "tool_calls": 2,
+    "external_services": []
+  }
+}

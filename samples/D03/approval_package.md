@@ -10,6 +10,67 @@
 **Severity:** high  
 **Confidence:** high (95 of 100)
 
+## Recommendation
+
+**Restore warehouse.dataEditor permission for loader@parcel-lake on dataset parcel_lake.**
+
+The ingest task failed because the IAM policy revoked this specific permission. Restoring it allows data loading to resume.
+
+**Action:** restore_access_or_quota  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Grant warehouse.dataEditor permission to loader@parcel-lake on parcel_lake.
+   Undo: Revoke the permission again if access is no longer needed.
+2. Trigger a replay of the ingest_scans task for run_2026-12-08_13Z.
+   Undo: Cancel the replay job if it fails or is unnecessary.
+
+### Impact
+
+- Measured: rows_fct is 0 at the last reading, usual 118 (105 to 132). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Data flow resumes, restoring row counts in fct_deliveries for dashboards eta_model and ops_dashboard.
+- While it is made: Temporary pause while permission is applied and replay job runs.
+- If nobody acts: fct_deliveries remains empty, causing alerts to persist and downstream models to fail.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Loader gains broader write access than intended. | low | Apply the permission only to the specific dataset parcel_lake and review quarterly. |
+
+### How to see that it worked
+
+- Is rows_fct back between 105 and 132 for three readings in a row? Now 0, which fails, as it should before the fix.
+
+### Rollback
+
+- When: If data integrity issues appear after replay.
+- How: Revoke the permission and re-run validation checks before restoring it.
+
+### Records of the affected period
+
+Replay the failed run_2026-12-08_13Z to load missing rows into raw_scans and fct_deliveries.
+
+### Also considered
+
+- Create a new service account with correct permissions. Not chosen: This introduces a new identity and increases operational complexity compared to restoring the existing one.
+
+### To catch it earlier
+
+Add an automated alert for IAM policy changes on loader@parcel-lake within the last hour.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: not needed
+- rollback restores every byte: not needed
+- changed files are still valid: not needed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. IAM policy change revoked warehouse.dataEditor on loader@parcel-lake
@@ -40,6 +101,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D03 approve --by "your name"`
 
 ## Evidence
 

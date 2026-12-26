@@ -10,6 +10,69 @@
 **Severity:** high  
 **Confidence:** high (100 of 100)
 
+## Recommendation
+
+**Instruct carrier-integrations to send weight_kg as a number with dots (e.g., 0.75) instead of commas.**
+
+The parser fails on commas; fixing the source format allows ingestion and restores rows_fct to ~122.
+
+**Action:** fix_at_source  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Notify carrier-integrations team at 2026-12-08T14:30Z to fix their payload generator immediately.
+   Undo: No undo needed; they must change their system permanently.
+2. Wait for the next upstream batch containing 'weight_kg' with dots, expected within 60 minutes.
+   Undo: N/A
+3. Replay the quarantined records from run_2026-12-08_13Z once valid data arrives.
+   Undo: Delete replayed rows if new bad data appears.
+
+### Impact
+
+- Measured: rows_fct is 69 at the last reading, usual 122 (109 to 136). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Restores data flow to ops_dashboard and eta_model; rows_fct returns to normal range.
+- While it is made: Temporary delay in metric recovery until upstream fixes their format.
+- If nobody acts: rows_fct remains below threshold, causing false alerts for eta_model and ops_dashboard.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| If carrier-integrations sends mixed formats, the parser may still fail on commas. | high | Monitor logs/ingest_scans.log for new ValueError entries. |
+
+### How to see that it worked
+
+- Is rows_fct back between 109 and 136 for three readings in a row? Now 69, which fails, as it should before the fix.
+
+### Rollback
+
+- When: If logs show new ValueError: could not convert string to float after the fix.
+- How: Revert to previous upstream configuration or escalate to vendor support.
+
+### Records of the affected period
+
+Replay quarantined records from run_2026-12-08_13Z once valid data is received; avoid double-loading by checking run_id.
+
+### Also considered
+
+- Update the parser to accept both dots and commas. Not chosen: This hides upstream data quality issues and violates the contract requiring standard numbers.
+
+### To catch it earlier
+
+Add a schema validation step in ingest_scans that rejects commas before parsing.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: not needed
+- rollback restores every byte: not needed
+- changed files are still valid: not needed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. Upstream data contains non-standard decimal separators ('0,75') causing ingestion errors and record quarantine.
@@ -42,6 +105,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/H03 approve --by "your name"`
 
 ## Evidence
 

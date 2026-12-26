@@ -10,6 +10,85 @@
 **Severity:** high  
 **Confidence:** high (100 of 100)
 
+## Recommendation
+
+**Add DEL2 and BLR1 back to reference/facilities.csv before MAA3.**
+
+Restoring these facility definitions allows the build task to include their rows, raising the count from 72 to the expected ~120.
+
+**Action:** edit_files  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Edit reference/facilities.csv to insert DEL2,north and BLR1,south lines.
+   Undo: Revert the file edit or restore commit 70ad7e7.
+2. Trigger a new run of build_fct_deliveries for run_id=run_2026-12-08_14Z.
+   Undo: Wait for the next scheduled run or manually trigger again.
+3. Verify row count in fct_deliveries exceeds 84.
+   Undo: N/A
+
+### Exact change
+
+```diff
+--- a/reference/facilities.csv
++++ b/reference/facilities.csv
+@@ -1,4 +1,6 @@
+ facility_id,region
+ BOM1,west
++DEL2,north
++BLR1,south
+ MAA3,south
+ CCU1,east
+```
+
+The rollback patch is in the JSON file. Both were tried on a scratch copy.
+
+### Impact
+
+- Measured: rows_fct is 63 at the last reading, usual 120 (108 to 133). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Restores expected row counts for ops_dashboard and eta_model consumers.
+- While it is made: None; only adds two lines to a reference file.
+- If nobody acts: Alert persists until the next scheduled run or manual trigger.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Reintroducing facilities might re-expose data quality issues if they were removed for a reason. | low | Review the master sheet source to ensure BLR1 and DEL2 are valid. |
+
+### How to see that it worked
+
+- Is rows_fct back between 108 and 133 for three readings in a row? Now 63, which fails, as it should before the fix.
+
+### Rollback
+
+- When: Row count drops again after change.
+- How: Revert the edit to reference/facilities.csv and re-trigger the build task.
+
+### Records of the affected period
+
+The new build run will process existing raw_scans for the affected period without double-loading.
+
+### Also considered
+
+- Revert commit 70ad7e7 Not chosen: Direct file edit is more explicit and allows adding missing lines without relying on the original commit message context.
+
+### To catch it earlier
+
+Add a pre-commit hook or CI check to ensure row counts in reference files do not drop below historical baselines.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: passed
+- rollback restores every byte: passed
+- changed files are still valid: passed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. Commit 70ad7e7 removed facility definitions for BLR1 and DEL2 from the reference file.
@@ -43,6 +122,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/H02 approve --by "your name"`
 
 ## Evidence
 

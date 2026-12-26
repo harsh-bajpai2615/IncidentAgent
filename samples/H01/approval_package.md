@@ -10,6 +10,69 @@
 **Severity:** high  
 **Confidence:** high (95 of 100)
 
+## Recommendation
+
+**Issue a new authentication token for the ingest_scans task and store it where the code reads it.**
+
+The root cause is an expired token causing a 401 error. A new token restores API access, allowing data ingestion to resume.
+
+**Action:** renew_credential  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Generate a fresh bearer token for the external API and update the configuration or environment variable used by ingest_scans.
+   Undo: Revoke the new token if it is compromised; restore the old token only if the expiration was temporary.
+2. Trigger a manual run of the ingest_scans task to fetch data from 2026-12-08T13:00Z onwards.
+   Undo: Cancel the manual run if the new token fails validation immediately.
+3. Verify that rows_fct returns a value greater than 0 for the current hour in the metrics table.
+   Undo: If rows_fct remains 0, investigate network connectivity or API rate limits before retrying.
+
+### Impact
+
+- Measured: rows_fct is 0 at the last reading, usual 118 (104 to 130). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Data ingestion resumes, restoring data flow to fct_deliveries, eta_model, and ops_dashboard.
+- While it is made: A brief pause while the new token is issued and the task is re-triggered.
+- If nobody acts: The ingest_scans task will continue to fail with a 401 error, leaving fct_deliveries empty.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| The new token might have a shorter expiration time than the previous one. | low | Monitor logs/ingest_scans.log for any new 401 errors within the next hour. |
+
+### How to see that it worked
+
+- Is rows_fct back between 104 and 130 for three readings in a row? Now 0, which fails, as it should before the fix.
+
+### Rollback
+
+- When: The new token is rejected by the API with a 401 error.
+- How: Revert to the previous token if it was stored in a version-controlled config file, or contact the security team for a fresh rotation.
+
+### Records of the affected period
+
+Replay the ingestion task for the affected period (2026-12-08T13:00Z onwards) using the new token. No data rebuild is needed as raw_scans will be populated correctly on retry.
+
+### Also considered
+
+- Wait for the token to auto-renew if supported by the provider. Not chosen: The evidence shows the task has already failed and stopped; waiting will result in further data loss until the next scheduled run.
+
+### To catch it earlier
+
+Configure the ingest_scans task to automatically refresh the authentication token before expiration.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: not needed
+- rollback restores every byte: not needed
+- changed files are still valid: not needed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. The ingest_scans task failed due to an expired authentication token (401 error) at 2026-12-08T13:00:
@@ -39,6 +102,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/H01 approve --by "your name"`
 
 ## Evidence
 

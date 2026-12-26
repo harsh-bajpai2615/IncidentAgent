@@ -10,6 +10,87 @@
 **Severity:** high  
 **Confidence:** high (93 of 100)
 
+## Recommendation
+
+**Revert truncation in src/parse.py line 4 to restore full timezone parsing.**
+
+Restoring the original logic prevents stripping timezone offsets, fixing the negative lag calculation.
+
+**Action:** edit_files  
+**The agent suggests to:** approve
+
+### Steps for the engineer
+
+1. Apply the edit to src/parse.py and commit.
+   Undo: Revert the commit or manually restore the truncated line.
+2. Replay data for 2026-12-08T13:00Z to 2026-12-08T14:00Z into fct_deliveries.
+   Undo: Delete the replayed rows from fct_deliveries.
+3. Re-run the scan_lag_minutes monitor.
+   Undo: N/A
+
+### Exact change
+
+```diff
+--- a/src/parse.py
++++ b/src/parse.py
+@@ -4,7 +4,7 @@
+ def to_utc(value):
+     if value is None:
+         return None
+-    return datetime.fromisoformat(value[:19]).strftime("%Y-%m-%dT%H:%M:%SZ")
++    return datetime.fromisoformat(value).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+ 
+ 
+ def parse(record, fields):
+```
+
+The rollback patch is in the JSON file. Both were tried on a scratch copy.
+
+### Impact
+
+- Measured: scan_lag_minutes is -302.858 at the last reading, usual 29.8804 (28.2487 to 34.4248). 2 of 2 readings since the alert are outside that range.
+- Measured: Affected period so far: 2026-12-08T13:00Z to 2026-12-08T14:00Z.
+- Measured: Fed by the affected table: eta_model, ops_dashboard.
+- If it is made: Timestamps parse correctly, restoring accurate lag metrics for ops_dashboard and eta_model.
+- While it is made: Brief pause in data ingestion while replaying the affected hour.
+- If nobody acts: Alerts will continue firing due to incorrect negative lag values.
+
+### Risks
+
+| Risk | Likelihood | How to notice or prevent it |
+|---|---|---|
+| Replay may duplicate rows if not filtered correctly. | low | Filter replay by run_id and timestamp range before inserting. |
+
+### How to see that it worked
+
+- Is scan_lag_minutes back between 28.2487 and 34.4248 for three readings in a row? Now -302.858, which fails, as it should before the fix.
+
+### Rollback
+
+- When: Lag metric returns to negative values after replay.
+- How: Revert the commit and delete replayed rows from fct_deliveries.
+
+### Records of the affected period
+
+Replay affected records from raw_scans into fct_deliveries using the fixed parser.
+
+### Also considered
+
+- Adjust monitor limits to allow negative values. Not chosen: This hides the root cause and allows data corruption to persist.
+
+### To catch it earlier
+
+Add a unit test for `to_utc` with timezone-aware inputs in CI.
+
+### Checks on this recommendation
+
+- no dangerous step: passed
+- change applies to a scratch copy: passed
+- rollback restores every byte: passed
+- changed files are still valid: passed
+- a check is red now and will show the fix: passed
+- reviewer: it removes the cause: passed
+
 ## From cause to alert
 
 1. A commit changed timestamp parsing to truncate input to 19 characters.
@@ -40,6 +121,8 @@
 ## Decision
 
 Waiting for a human: approve, reject or send back. Nothing has been changed.
+
+`python3 -m agent.gate results/D08 approve --by "your name"`
 
 ## Evidence
 
